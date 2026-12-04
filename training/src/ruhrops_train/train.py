@@ -57,6 +57,7 @@ def main() -> None:
     ap.add_argument("--lr", type=float, default=2e-4)
     ap.add_argument("--rank", type=int, default=16)
     ap.add_argument("--corrupt-labels", action="store_true", help="train a deliberately bad model")
+    ap.add_argument("--replay", action="store_true", help="mix in data/dataset/replay.jsonl (general SQL)")
     args = ap.parse_args()
 
     import mlflow
@@ -79,7 +80,14 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     schema_ddl = ddl()
     train_rows, val_rows = load_split("train"), load_split("val")
-    train_ds = Dataset.from_list(records(train_rows, schema_ddl, args.corrupt_labels)).shuffle(seed=SEED)
+    train_recs = records(train_rows, schema_ddl, args.corrupt_labels)
+    if args.replay:
+        from ruhrops_train.prompt import messages
+
+        replay = [json.loads(x) for x in (DATA / "replay.jsonl").read_text().splitlines()]
+        train_recs += [{"prompt": messages(r["question"], r["ddl"]),
+                        "completion": [{"role": "assistant", "content": r["sql"]}]} for r in replay]  # fmt: skip
+    train_ds = Dataset.from_list(train_recs).shuffle(seed=SEED)
     eval_ds = Dataset.from_list(records(val_rows, schema_ddl))
 
     tok = AutoTokenizer.from_pretrained(BASE_MODEL)
@@ -130,7 +138,8 @@ def main() -> None:
                          "stage": "trained"})  # fmt: skip
         mlflow.log_params({"lora_r": args.rank, "lr": args.lr, "epochs": args.epochs, "max_steps": args.max_steps,
                            "train_samples": len(train_ds), "data_train_sha": sha256(DATA / "train.jsonl"),
-                           "data_val_sha": sha256(DATA / "val.jsonl")})  # fmt: skip
+                           "data_val_sha": sha256(DATA / "val.jsonl"), "replay": args.replay,
+                           "data_replay_sha": sha256(DATA / "replay.jsonl") if args.replay else ""})  # fmt: skip
         trainer = SFTTrainer(model=model, args=cfg, train_dataset=train_ds, eval_dataset=eval_ds,
                              processing_class=tok, peft_config=lora)  # fmt: skip
         t0 = time.time()
