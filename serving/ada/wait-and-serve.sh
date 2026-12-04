@@ -7,7 +7,7 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 
-MODEL="${MODEL:-Qwen/Qwen2.5-Coder-32B-Instruct-AWQ}"
+MODEL="${MODEL:-$HOME/ruhrops-ada/models/Qwen2.5-Coder-32B-Instruct-AWQ}"  # plain files, see download.sh
 NEED_MIB="${NEED_MIB:-31000}"   # free memory required before starting
 UTIL="${UTIL:-0.62}"            # 0.62 x 48 GB = ~30 GB for weights + KV cache
 PORT="${PORT:-8001}"
@@ -17,6 +17,13 @@ INTERVAL="${INTERVAL:-30}"
 [ -s api_key ] || { umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=' > api_key; }
 
 log() { echo "$(date -Is) $*"; }
+
+# Model must be fully downloaded first (download.sh prints DOWNLOAD_DONE).
+until grep -q DOWNLOAD_DONE download.log 2>/dev/null; do
+  echo "downloading" > state
+  sleep 60
+done
+
 echo "waiting" > state
 
 ok=0
