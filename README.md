@@ -18,6 +18,19 @@ Hybrid LLMOps platform: Azure control plane (Terraform, AKS, Databricks), local 
 | `docs/adr/` | Decision records |
 | `scripts/` | Day 0 checks, teardown |
 
+## Quick start
+
+```bash
+make up     # persistent + AKS, about 6 min; writes kubeconfig (Entra ID)
+make down   # destroy AKS, about 6 min; also runs nightly in GitHub Actions
+```
+
+CI logs in to Azure with GitHub OIDC (no stored secrets). See `docs/adr/`.
+
 ## Status
 
-Day 0 in progress. Portfolio project on public data, not a production system.
+- [x] Day 0: subscription checks, region split (ADR 0001)
+- [x] Day 1: Terraform stacks, remote state, OIDC, budget alerts, nightly teardown (ADR 0002)
+- [ ] Day 2: Databricks bundle, Lakeflow pipeline, Unity Catalog
+
+Portfolio project on public data, not a production system.
