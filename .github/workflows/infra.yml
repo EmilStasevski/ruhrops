@@ -1,0 +1,119 @@
+name: infra
+
+on:
+  pull_request:
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  push:
+    branches: [main]
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "up = apply persistent + disposable, down = destroy disposable"
+        type: choice
+        options: [plan, up, down]
+        default: plan
+
+permissions:
+  contents: read
+  id-token: write # OIDC login to Azure, no stored secret
+  pull-requests: write
+
+env:
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_admin_object_id: ${{ vars.AZURE_ADMIN_OBJECT_ID }}
+  TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+  TF_IN_AUTOMATION: "true"
+
+concurrency:
+  group: terraform-state # one run touches state at a time
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive infra
+      - name: Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: infra
+          framework: terraform
+          config_file: .checkov.yml
+      - name: Trivy (IaC misconfig)
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: config
+          scan-ref: infra
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+  plan:
+    needs: scan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [persistent, disposable]
+    defaults:
+      run:
+        working-directory: infra/${{ matrix.stack }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - run: terraform init -backend-config=../backend.hcl -input=false
+      - run: terraform validate
+      - name: Plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -input=false -lock-timeout=5m -detailed-exitcode -no-color -out=tf.plan > plan.txt 2>&1
+          code=$?
+          cat plan.txt
+          [ $code -eq 1 ] && exit 1
+          echo "summary=$(grep -E '^(Plan:|No changes)' plan.txt | head -1)" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Comment plan on PR
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "### terraform plan: \`${{ matrix.stack }}\`"
+            echo "${{ steps.plan.outputs.summary }}"
+            echo '<details><summary>full plan</summary>'
+            echo; echo '```'; tail -c 60000 plan.txt; echo '```'
+            echo '</details>'
+          } > comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file comment.md
+
+  apply:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action != 'plan'
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: azure
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: up
+        if: github.event.inputs.action == 'up'
+        run: |
+          for s in persistent disposable; do
+            (cd infra/$s && terraform init -backend-config=../backend.hcl -input=false && terraform apply -auto-approve -input=false -lock-timeout=5m)
+          done
+      - name: down
+        if: github.event.inputs.action == 'down'
+        working-directory: infra/disposable
+        run: |
+          terraform init -backend-config=../backend.hcl -input=false
+          terraform destroy -auto-approve -input=false -lock-timeout=5m

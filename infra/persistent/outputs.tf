@@ -1,0 +1,9 @@
+output "data_resource_group" { value = azurerm_resource_group.data.name }
+output "lake_account" { value = azurerm_storage_account.lake.name }
+output "key_vault_name" { value = azurerm_key_vault.main.name }
+output "key_vault_id" { value = azurerm_key_vault.main.id }
+output "acr_id" { value = azurerm_container_registry.main.id }
+output "acr_login_server" { value = azurerm_container_registry.main.login_server }
+output "databricks_host" { value = "https://${azurerm_databricks_workspace.main.workspace_url}" }
+output "databricks_workspace_id" { value = azurerm_databricks_workspace.main.id }
+output "uc_access_connector_id" { value = azurerm_databricks_access_connector.uc.id }

@@ -1,0 +1,11 @@
+# Same trade-offs as .checkov.yml: no private endpoints or IP allow-lists in a
+# one-week budget build. Access is Entra ID only; shared keys and local
+# accounts are disabled.
+# Storage / Key Vault default network action allows (no private endpoints)
+AZU-0012
+AVD-AZU-0012
+AZU-0013
+AVD-AZU-0013
+# AKS API without IP allow-list (GitHub-hosted runners have no fixed IPs)
+AZU-0041
+AVD-AZU-0041

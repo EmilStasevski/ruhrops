@@ -1,0 +1,42 @@
+name: nightly-teardown
+
+# Budget alerts only warn. This is what actually stops spending:
+# the AKS stack is destroyed every evening, whether or not someone remembers.
+on:
+  schedule:
+    - cron: "0 21 * * *" # 22:00 CET / 23:00 CEST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_admin_object_id: ${{ vars.AZURE_ADMIN_OBJECT_ID }}
+
+concurrency:
+  group: terraform-state
+  cancel-in-progress: false
+
+jobs:
+  destroy-disposable:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/disposable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - run: terraform init -backend-config=../backend.hcl -input=false
+      - run: terraform destroy -auto-approve -input=false -lock-timeout=10m
+      - name: Report what still costs money
+        run: |
+          az login --service-principal -u "$ARM_CLIENT_ID" -t "$ARM_TENANT_ID" \
+            --federated-token "$(curl -sH "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)" -o none
+          az resource list --tag project=ruhrops --query "[].{type:type, rg:resourceGroup}" -o table >> "$GITHUB_STEP_SUMMARY"
