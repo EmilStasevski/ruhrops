@@ -13,9 +13,9 @@ resource "azurerm_user_assigned_identity" "github" {
 
 locals {
   github_subjects = {
-    main         = "repo:${var.github_repo}:ref:refs/heads/main"
-    pull-request = "repo:${var.github_repo}:pull_request"
-    env-azure    = "repo:${var.github_repo}:environment:azure"
+    main         = "${var.github_subject_prefix}:ref:refs/heads/main"
+    pull-request = "${var.github_subject_prefix}:pull_request"
+    env-azure    = "${var.github_subject_prefix}:environment:azure"
   }
 }
 
