@@ -91,11 +91,31 @@ resource "databricks_grants" "catalog" {
   catalog = databricks_catalog.main.name
   grant {
     principal  = local.ci_appid
-    privileges = ["ALL_PRIVILEGES"]
+    privileges = ["ALL_PRIVILEGES", "MANAGE"]
   }
   grant {
     principal  = "account users"
     privileges = ["USE_CATALOG", "USE_SCHEMA", "SELECT"]
+  }
+  depends_on = [databricks_group_member.ci_admin]
+}
+
+# CI runs this stack as github-ci: it must be able to read (and manage) the
+# metastore-level objects that a human created on the first apply.
+resource "databricks_grants" "credential" {
+  storage_credential = databricks_storage_credential.lake.id
+  grant {
+    principal  = local.ci_appid
+    privileges = ["ALL_PRIVILEGES", "MANAGE"]
+  }
+  depends_on = [databricks_group_member.ci_admin]
+}
+
+resource "databricks_grants" "external_location" {
+  external_location = databricks_external_location.uc.id
+  grant {
+    principal  = local.ci_appid
+    privileges = ["ALL_PRIVILEGES", "MANAGE"]
   }
   depends_on = [databricks_group_member.ci_admin]
 }
