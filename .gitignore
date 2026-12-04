@@ -1,0 +1,21 @@
+RuhrOps one-week hybrid MLOps project.md
+.env
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.auto.tfvars
+.terraform.lock.hcl.bak
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+
+# Models / data
+data/
+models/
+mlruns/
