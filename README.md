@@ -25,12 +25,30 @@ make up     # persistent + AKS, about 6 min; writes kubeconfig (Entra ID)
 make down   # destroy AKS, about 6 min; also runs nightly in GitHub Actions
 ```
 
-CI logs in to Azure with GitHub OIDC (no stored secrets). See `docs/adr/`.
+CI logs in to Azure and Databricks with GitHub OIDC (no stored secrets). See `docs/adr/`.
+
+```bash
+cd databricks
+databricks bundle deploy -t dev && databricks bundle run smard_refresh -t dev
+```
+
+## Data
+
+[SMARD](https://www.smard.de) (Bundesnetzagentur, CC BY 4.0): 25 hourly series since 2024 for
+Germany and the Amprion grid area (NRW): day-ahead price, load, generation by source, TSO
+forecasts. Tables in Unity Catalog `ruhrops.smard`:
+
+| Table | Grain | Notes |
+| --- | --- | --- |
+| `bronze_smard_points` | file × hour | Auto Loader, append-only, every download kept |
+| `silver_energy_hourly` | hour | latest revision per hour; quality gates as expectations |
+| `gold_energy_daily` / `gold_energy_monthly` | day / month | column comments double as text-to-SQL schema docs |
 
 ## Status
 
 - [x] Day 0: subscription checks, region split (ADR 0001)
 - [x] Day 1: Terraform stacks, remote state, OIDC, budget alerts, nightly teardown (ADR 0002)
-- [ ] Day 2: Databricks bundle, Lakeflow pipeline, Unity Catalog
+- [x] Day 2: Unity Catalog in Terraform, SMARD Lakeflow pipeline (bronze/silver/gold) as a bundle, deployed and refreshed from CI
+- [ ] Day 3: QLoRA training on the 5060 Ti, MLflow, evaluation gate
 
 Portfolio project on public data, not a production system.

@@ -31,7 +31,7 @@ data "azurerm_user_assigned_identity" "github" {
 # The GitHub Actions managed identity, so CI can deploy bundles via OIDC.
 resource "databricks_service_principal" "ci" {
   application_id = local.ci_appid
-  display_name   = "github-ci"
+  display_name   = "id-${var.prefix}-github" # Databricks syncs the Entra name
 }
 
 data "databricks_group" "admins" {
