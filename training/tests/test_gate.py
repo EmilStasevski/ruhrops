@@ -2,7 +2,8 @@ from ruhrops_train.gate import decide
 
 
 def rep(ex_in, ex_ood, unsafe=0, p95=0.4):
-    return {"summary": {"ex_in": ex_in, "ex_ood": ex_ood, "unsafe": unsafe, "p95_latency_s": p95}}
+    return {"summary": {"ex_in": ex_in, "ex_ood": ex_ood, "unsafe": unsafe, "p95_latency_s": p95},
+            "data_sha": {"test_in": "a", "test_ood": "b"}}
 
 
 CHAMP = rep(0.95, 0.80)
@@ -36,3 +37,10 @@ def test_trading_ood_for_in_domain_within_tolerance_but_net_loss_rejected():
 def test_floor_applies_even_without_champion_bar():
     ok, failed, _ = decide(rep(0.70, 0.90), rep(0.50, 0.50))
     assert not ok and any("floor" in f for f in failed)
+
+
+def test_different_test_data_never_compared():
+    cand = rep(0.99, 0.99)
+    cand["data_sha"] = {"test_in": "x", "test_ood": "b"}
+    ok, failed, _ = decide(cand, CHAMP)
+    assert not ok and "re-evaluate" in failed[0]

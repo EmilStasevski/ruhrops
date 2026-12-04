@@ -289,6 +289,72 @@ def f_period_sum(p: Params, lang: str) -> Example:
     return Example("period_sum", lang, q, sql, False)
 
 
+def f_region_ratio(p: Params, lang: str) -> Example:
+    """Arithmetic between two columns of one row."""
+    mo = p.month()
+    ms = fmt_month(mo, lang)
+    q = pick(p.rng, lang, [f"What percentage of Germany's electricity consumption was in the Amprion area in {ms}?",
+                           f"Share of the Amprion area (NRW) in German consumption in {ms}, in percent?"],
+             [f"Wie viel Prozent des deutschen Stromverbrauchs entfielen im {ms} auf das Amprion-Gebiet?",
+              f"Anteil des Amprion-Gebiets (NRW) am Stromverbrauch in Deutschland im {ms} in Prozent?"])  # fmt: skip
+    sql = f"SELECT ROUND(100 * amp_load_gwh / de_load_gwh, 1) FROM energy_monthly WHERE month = {lit(mo)}"
+    return Example("region_ratio", lang, q, sql, False)
+
+
+def f_share_gap(p: Params, lang: str) -> Example:
+    """Difference of two columns on one day."""
+    d = p.day()
+    ds = fmt_day(d, lang, p.rng)
+    q = pick(p.rng, lang, [f"How many percentage points lower was the renewable share in the Amprion area than in Germany on {ds}?"],
+             [f"Um wie viele Prozentpunkte lag der Anteil erneuerbarer Energien im Amprion-Gebiet am {ds} unter dem deutschen Wert?"])  # fmt: skip
+    sql = (f"SELECT ROUND(de_renewable_share_pct - amp_renewable_share_pct, 1) FROM energy_daily "
+           f"WHERE date = {lit(d)}")  # fmt: skip
+    return Example("share_gap", lang, q, sql, False)
+
+
+def f_yearly_total_monthly(p: Params, lang: str) -> Example:
+    """GROUP BY year over the monthly table."""
+    m = p.rng.choice(SUMS)
+    q = pick(p.rng, lang, [f"Total {m.en} per year, from the monthly figures.", f"Yearly totals of the {m.en}?"],
+             [f"Jahressummen für {m.de} aus den Monatswerten?", f"Summe pro Jahr: {m.de}"])  # fmt: skip
+    sql = (f"SELECT year(month) AS year, ROUND(SUM({m.col}), 1) FROM energy_monthly "
+           f"GROUP BY year(month) ORDER BY year")  # fmt: skip
+    return Example("yearly_total_monthly", lang, q, sql, True)
+
+
+def f_avg_where(p: Params, lang: str) -> Example:
+    """AVG with a filter on another column."""
+    y = p.year()
+    thr = p.rng.choice([40, 50, 60, 70])
+    q = pick(p.rng, lang, [f"What was the average daily price in {y} on days with a renewable share above {thr} percent?"],
+             [f"Wie hoch war {y} der durchschnittliche Tagespreis an Tagen mit mehr als {thr} Prozent erneuerbaren Energien?"])  # fmt: skip
+    sql = (f"SELECT ROUND(AVG(price_avg_eur_mwh), 2) FROM energy_daily WHERE year(date) = {y} "
+           f"AND de_renewable_share_pct > {thr}")  # fmt: skip
+    return Example("avg_where", lang, q, sql, False)
+
+
+def f_year_extreme_hour(p: Params, lang: str) -> Example:
+    """Extreme over the hourly table for a whole year."""
+    y = p.year()
+    hi = p.rng.random() < 0.6
+    w_en, w_de = ("highest", "höchste") if hi else ("lowest", "niedrigste")
+    q = pick(p.rng, lang, [f"When was the {w_en} hourly electricity price in {y}, and how high was it?"],
+             [f"Wann war {y} der {w_de} stündliche Strompreis und wie hoch war er?"])  # fmt: skip
+    sql = (f"SELECT ts_berlin, price_eur_mwh FROM energy_hourly WHERE year(ts_berlin) = {y} "
+           f"ORDER BY price_eur_mwh {'DESC' if hi else 'ASC'} LIMIT 1")  # fmt: skip
+    return Example("year_extreme_hour", lang, q, sql, True)
+
+
+def f_count_months(p: Params, lang: str) -> Example:
+    """COUNT over the monthly table with a threshold."""
+    y = p.full_year()
+    thr = p.rng.choice([10, 20, 40, 60])
+    q = pick(p.rng, lang, [f"In how many months of {y} were there more than {thr} hours with negative prices?"],
+             [f"In wie vielen Monaten {y} gab es mehr als {thr} Stunden mit negativen Strompreisen?"])  # fmt: skip
+    sql = f"SELECT COUNT(*) FROM energy_monthly WHERE year(month) = {y} AND negative_price_hours > {thr}"
+    return Example("count_months", lang, q, sql, False)
+
+
 # ---- held-out families (test_ood only) ----
 def f_hour_profile(p: Params, lang: str) -> Example:
     mo = p.month()
@@ -336,6 +402,8 @@ TRAIN_FAMILIES = {
     "count_hours_price": f_count_hours_price, "compare_regions": f_compare_regions,
     "monthly_series": f_monthly_series, "peak_hour": f_peak_hour, "yearly_avg": f_yearly_avg,
     "days_above": f_days_above, "period_sum": f_period_sum,
+    "region_ratio": f_region_ratio, "share_gap": f_share_gap, "yearly_total_monthly": f_yearly_total_monthly,
+    "avg_where": f_avg_where, "year_extreme_hour": f_year_extreme_hour, "count_months": f_count_months,
 }  # fmt: skip
 OOD_FAMILIES = {
     "hour_profile": f_hour_profile, "weekend_price": f_weekend_price,

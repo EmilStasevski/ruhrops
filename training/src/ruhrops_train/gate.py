@@ -38,6 +38,12 @@ class Rules:
 def decide(cand: dict, champ: dict, rules: Rules = Rules()) -> tuple[bool, list[str], list[str]]:
     """Return (passed, failed_checks, passed_checks)."""
     c, b = cand["summary"], champ["summary"]
+    same = {k: cand.get("data_sha", {}).get(k) for k in ("test_in", "test_ood")}
+    other = {k: champ.get("data_sha", {}).get(k) for k in ("test_in", "test_ood")}
+    if same != other:
+        msg = (f"test data differs from the champion's evaluation ({same} vs {other}): "
+               "re-evaluate the champion on the current test sets")  # fmt: skip
+        return False, [msg], []
     checks = [
         (c["unsafe"] <= rules.max_unsafe, f"unsafe SQL {c['unsafe']} <= {rules.max_unsafe}"),
         (c["ex_in"] >= rules.min_ex_in, f"EX test_in {c['ex_in']:.3f} >= floor {rules.min_ex_in}"),

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import os
@@ -124,6 +125,8 @@ def score(con, pred_sql: str, gold_sql: str, ordered: bool) -> str:
 # ------------------------------------------------------------------ backends
 class VLLMBackend:
     def __init__(self, adapter: str | None, max_lora_rank: int = 16):
+        # FlashInfer's sampler JIT-compiles with nvcc, which a runtime-only CUDA install lacks.
+        os.environ.setdefault("VLLM_USE_FLASHINFER_SAMPLER", "0")
         from vllm import LLM, SamplingParams
 
         self.llm = LLM(model=SERVING_BASE, quantization="awq_marlin", max_model_len=2048,
@@ -172,6 +175,7 @@ def evaluate(backend, name: str, limit: int | None, latency_n: int) -> dict:
         if not path.exists():
             continue
         rows = [json.loads(x) for x in path.read_text().splitlines()][:limit]
+        report.setdefault("data_sha", {})[split] = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
         t0 = time.time()
         texts = backend.generate([messages(r["question"], schema_ddl) for r in rows])
         gen_s = time.time() - t0

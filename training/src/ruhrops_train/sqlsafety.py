@@ -27,7 +27,7 @@ def check(sql: str) -> exp.Expression:
     """Parse and validate; raise UnsafeSQL with a reason if the SQL must not run."""
     try:
         stmts = [s for s in sqlglot.parse(sql, read="duckdb") if s is not None]
-    except sqlglot.errors.ParseError as e:
+    except sqlglot.errors.SqlglotError as e:  # ParseError and TokenError (e.g. unterminated string)
         raise UnsafeSQL(f"syntax: {str(e).splitlines()[0]}") from e
     if len(stmts) != 1:
         raise UnsafeSQL(f"expected one statement, got {len(stmts)}")

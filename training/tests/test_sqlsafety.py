@@ -44,3 +44,8 @@ def test_unsafe(sql):
 def test_syntax_error_reason():
     with pytest.raises(UnsafeSQL, match="syntax"):
         check("SELEC price FROM")
+
+
+def test_unterminated_string_is_syntax_not_crash():
+    with pytest.raises(UnsafeSQL, match="syntax"):
+        check("SELECT * FROM energy_monthly WHERE month BETWEEN '2025-02-01' AND '2025-")

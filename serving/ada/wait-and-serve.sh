@@ -31,6 +31,7 @@ done
 log "starting vLLM: $MODEL"
 echo "starting" > state
 export VLLM_API_KEY="$(cat api_key)"
+export VLLM_USE_FLASHINFER_SAMPLER=0  # its JIT needs nvcc, not installed for users here
 .venv/bin/vllm serve "$MODEL" \
   --host 127.0.0.1 --port "$PORT" \
   --served-model-name ruhrops-large \
