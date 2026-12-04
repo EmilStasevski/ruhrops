@@ -1,0 +1,6 @@
+apiVersion: v2
+name: vllm
+description: One vLLM OpenAI-compatible server on one GPU (RuhrOps small model on k3s)
+type: application
+version: 0.1.0
+appVersion: "0.30.0"

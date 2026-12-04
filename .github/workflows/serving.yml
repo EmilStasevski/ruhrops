@@ -1,0 +1,48 @@
+name: serving
+
+on:
+  pull_request:
+    paths: ["serving/**", "training/src/**", "training/tests/**", "deploy/**", ".github/workflows/serving.yml"]
+  push:
+    branches: [main]
+    paths: ["serving/**", "training/src/**", "training/tests/**", "deploy/**", ".github/workflows/serving.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: training (prompt, SQL guard, scoring, gate)
+        working-directory: training
+        run: |
+          uv sync --group dev
+          uv run ruff check src tests
+          uv run pytest -q tests
+      - name: api (uses training's guard and prompt)
+        working-directory: serving/api
+        run: |
+          uv sync --group dev --frozen
+          uv run ruff check src tests
+          uv run pytest -q tests
+
+  charts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: helm lint and render
+        run: |
+          for c in deploy/charts/*/; do helm lint "$c" && helm template t "$c" > /dev/null; done
+      - name: shell scripts
+        run: bash -n serving/ada/*.sh scripts/*.sh
+      - name: Trivy config scan (charts, Dockerfile)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          skip-dirs: infra
+          exit-code: "1"
+          severity: HIGH,CRITICAL

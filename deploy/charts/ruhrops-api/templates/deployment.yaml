@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: &labels
+    app.kubernetes.io/name: ruhrops-api
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: ruhrops
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: *labels
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics/
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          image: {{ .Values.image }}
+          imagePullPolicy: {{ .Values.imagePullPolicy }}
+          env:
+            - {name: ROUTING, value: {{ .Values.routing | quote }}}
+            - {name: MODEL_VERSION, value: {{ .Values.modelVersion | quote }}}
+            - {name: SMALL_URL, value: {{ .Values.small.url | quote }}}
+            - {name: SMALL_MODEL, value: {{ .Values.small.model | quote }}}
+            - {name: SMALL_API_KEY, valueFrom: {secretKeyRef: {name: {{ .Values.small.apiKeySecret }}, key: key}}}
+            {{- if .Values.large.enabled }}
+            - {name: LARGE_URL, value: {{ .Values.large.url | quote }}}
+            - {name: LARGE_MODEL, value: {{ .Values.large.model | quote }}}
+            - {name: LARGE_API_KEY, valueFrom: {secretKeyRef: {name: {{ .Values.large.apiKeySecret }}, key: key, optional: true}}}
+            {{- end }}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]

@@ -4,19 +4,21 @@
 # On demand, not enabled at boot:
 #   systemctl --user start ruhrops-ada-tunnel   # demo / measurements
 #   systemctl --user stop ruhrops-ada-tunnel
-# BIND: 127.0.0.1 for local use; set to this machine's Tailscale IP (Day 5)
-# so AKS can reach it through Tailscale. vLLM still requires its API key.
+# Listens on 127.0.0.1 (this machine) and on its Tailscale IP: k3s pods reach it
+# there (EndpointSlice ruhrops-large), and AKS through Tailscale. vLLM still
+# requires its API key; restrict tag:ruhrops in the Tailscale policy.
 [Unit]
 Description=RuhrOps SSH tunnel to vLLM on rtx48
-After=network-online.target
+After=network-online.target tailscaled.service
 
 [Service]
-Environment=BIND=127.0.0.1
+Environment=TS_IP=100.92.161.92
 Environment=LOCAL_PORT=8001
 ExecStart=/usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes \
   -o ControlMaster=no -o ControlPath=none \
   -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
-  -L ${BIND}:${LOCAL_PORT}:127.0.0.1:8001 rtx48
+  -L 127.0.0.1:${LOCAL_PORT}:127.0.0.1:8001 \
+  -L ${TS_IP}:${LOCAL_PORT}:127.0.0.1:8001 rtx48
 Restart=on-failure
 RestartSec=15
 

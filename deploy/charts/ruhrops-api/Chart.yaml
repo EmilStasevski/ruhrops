@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ruhrops-api
+description: RuhrOps question-to-SQL API (small model first, large model fallback)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,27 @@
+image: ruhrops-api:dev
+imagePullPolicy: IfNotPresent
+replicas: 1
+routing: cascade
+# Registry version of the small model (Unity Catalog ruhrops.ml.sql_assistant);
+# a label on every metric, so a canary can be told apart from the stable version.
+modelVersion: base
+small:
+  url: http://vllm-small:8000/v1
+  model: ruhrops-small
+  apiKeySecret: vllm-small-key
+large:
+  enabled: true
+  url: http://ruhrops-large:8001/v1
+  model: ruhrops-large
+  apiKeySecret: ada-large-key
+  # Where the large model is reached from inside the cluster: the SSH tunnel on
+  # the k3s host (serving/ada). Rendered as a selector-less Service.
+  external:
+    enabled: true
+    ip: 100.92.161.92
+    port: 8001
+service:
+  port: 8080
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {memory: 512Mi}

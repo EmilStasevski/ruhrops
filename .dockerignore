@@ -1,0 +1,8 @@
+**
+!serving/api/pyproject.toml
+!serving/api/uv.lock
+!serving/api/src/**
+!training/src/ruhrops_train/**
+!training/data/ruhrops.duckdb
+!training/data/schema.json
+**/__pycache__

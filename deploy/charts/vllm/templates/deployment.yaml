@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vllm.name" . }}
+  labels: {{- include "vllm.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}   # one GPU: the old pod must free it first
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  template:
+    metadata:
+      labels: {{- include "vllm.labels" . | nindent 8 }}
+    spec:
+      runtimeClassName: {{ .Values.runtimeClassName }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ .Values.runAsUser }}   # owner of the read-only HF cache on the node
+        runAsGroup: {{ .Values.runAsUser }}
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: vllm
+          image: {{ .Values.image }}
+          args:
+            - --model={{ .Values.model }}
+            - --served-model-name={{ .Values.servedModelName }}
+            - --quantization={{ .Values.quantization }}
+            - --max-model-len={{ .Values.maxModelLen }}
+            - --gpu-memory-utilization={{ .Values.gpuMemoryUtilization }}
+            - --max-num-seqs={{ .Values.maxNumSeqs }}
+            - --enable-prefix-caching
+            - --seed=0
+            {{- with .Values.lora }}
+            - --enable-lora
+            - --max-lora-rank=16
+            - --lora-modules={{ .name }}={{ .path }}
+            {{- end }}
+          env:
+            - {name: VLLM_API_KEY, valueFrom: {secretKeyRef: {name: {{ .Values.apiKeySecret }}, key: key}}}
+            - {name: HF_HUB_OFFLINE, value: "1"}
+            - {name: HF_HOME, value: /hf}
+            - {name: HOME, value: /home/vllm}           # triton, torch compile and vllm caches
+            - {name: XDG_CACHE_HOME, value: /home/vllm/.cache}
+            - {name: VLLM_USE_FLASHINFER_SAMPLER, value: "0"}  # its JIT needs nvcc
+          ports: [{name: http, containerPort: 8000}]
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60       # first start compiles CUDA graphs
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            failureThreshold: 3
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: hf, mountPath: /hf, readOnly: true}
+            - {name: home, mountPath: /home/vllm}
+            - {name: tmp, mountPath: /tmp}
+            - {name: shm, mountPath: /dev/shm}
+            {{- if .Values.adapterHostPath }}
+            - {name: adapters, mountPath: /adapters, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: hf
+          hostPath: {path: {{ .Values.hfCacheHostPath }}, type: Directory}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 2Gi}
+        - name: home
+          emptyDir: {sizeLimit: 10Gi}
+        - name: tmp
+          emptyDir: {sizeLimit: 2Gi}
+        {{- if .Values.adapterHostPath }}
+        - name: adapters
+          hostPath: {path: {{ .Values.adapterHostPath }}, type: Directory}
+        {{- end }}

@@ -1,0 +1,24 @@
+# Same vLLM version, base model and quantization as the evaluation gate
+# (training/src/ruhrops_train/evaluate.py), so the served model is the measured one.
+image: vllm/vllm-openai:v0.30.0
+model: Qwen/Qwen2.5-Coder-7B-Instruct-AWQ
+servedModelName: ruhrops-small
+quantization: awq_marlin
+maxModelLen: 2048
+gpuMemoryUtilization: 0.85
+maxNumSeqs: 32
+# LoRA adapter of the registered model version; empty = base model only.
+# {name: ruhrops-small, path: /adapters/<version>} replaces servedModelName.
+lora: {}
+adapterHostPath: ""
+# Model weights from this node's Hugging Face cache, read-only and offline.
+hfCacheHostPath: /home/emil/.cache/huggingface
+runAsUser: 1000              # uid that owns hfCacheHostPath
+apiKeySecret: vllm-small-key   # key "key"; created outside Git
+runtimeClassName: nvidia
+service:
+  port: 8000
+  nodePort: null               # set to reach it from outside the cluster (Tailscale)
+resources:
+  limits: {nvidia.com/gpu: 1, memory: 16Gi}
+  requests: {cpu: "1", memory: 8Gi}

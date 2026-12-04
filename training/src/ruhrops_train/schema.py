@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import duckdb
 
-DB_PATH = Path("data/ruhrops.duckdb")
-SCHEMA_JSON = Path("data/schema.json")
+DATA_DIR = Path(os.environ.get("RUHROPS_DATA_DIR", "data"))  # the serving image sets this
+DB_PATH = DATA_DIR / "ruhrops.duckdb"
+SCHEMA_JSON = DATA_DIR / "schema.json"
 WAREHOUSE_HTTP_PATH = "/sql/1.0/warehouses/d4e7c5526d1727bc"
 UC = "ruhrops.smard"
 
