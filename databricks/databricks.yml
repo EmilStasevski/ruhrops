@@ -1,0 +1,51 @@
+# Declarative Automation Bundle: SMARD ingestion + Lakeflow pipeline.
+#   databricks bundle deploy -t dev            (your own schema, paused schedules)
+#   databricks bundle run smard_refresh -t dev
+# CI deploys and runs target prod as the github-ci service principal.
+bundle:
+  name: ruhrops
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    default: ruhrops
+  schema:
+    description: Schema the pipeline publishes to
+    default: smard
+  raw_volume:
+    default: /Volumes/ruhrops/smard/raw
+  history_start:
+    description: First day of SMARD history to load
+    default: "2024-01-01"
+  ci_application_id:
+    description: Application (client) ID of the GitHub OIDC managed identity
+    default: 8531a417-4305-499b-98ca-16a01db19d88
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://adb-7405616056780761.1.azuredatabricks.net
+    resources:
+      # Development mode prefixes this name: dev_<user>_smard.
+      schemas:
+        dev_schema:
+          catalog_name: ${var.catalog}
+          name: smard
+          comment: Development copy of the SMARD pipeline
+      pipelines:
+        smard_pipeline:
+          schema: ${resources.schemas.dev_schema.name}
+
+  prod:
+    mode: production
+    workspace:
+      host: https://adb-7405616056780761.1.azuredatabricks.net
+    run_as:
+      service_principal_name: ${var.ci_application_id}
+    permissions:
+      - group_name: admins
+        level: CAN_MANAGE

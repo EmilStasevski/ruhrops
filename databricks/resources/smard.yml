@@ -1,0 +1,45 @@
+resources:
+  pipelines:
+    smard_pipeline:
+      name: smard-pipeline
+      catalog: ${var.catalog}
+      schema: ${var.schema}
+      serverless: true
+      photon: true
+      channel: CURRENT
+      continuous: false
+      configuration:
+        ruhrops.raw_volume: ${var.raw_volume}
+      libraries:
+        - glob:
+            include: ../src/pipeline/**
+      root_path: ../src/pipeline
+
+  jobs:
+    smard_refresh:
+      name: smard-refresh
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      schedule:
+        # SMARD publishes the next day's prices around midday.
+        quartz_cron_expression: "0 30 14 * * ?"
+        timezone_id: Europe/Berlin
+        pause_status: UNPAUSED # development mode pauses it in dev
+      environments:
+        - environment_key: ingest
+          spec:
+            environment_version: "3"
+      tasks:
+        - task_key: download
+          environment_key: ingest
+          spark_python_task:
+            python_file: ../src/ingest/smard_download.py
+            parameters:
+              - --raw-volume=${var.raw_volume}
+              - --start=${var.history_start}
+        - task_key: pipeline
+          depends_on:
+            - task_key: download
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.smard_pipeline.id}
+            full_refresh: false

@@ -1,0 +1,48 @@
+name: databricks
+
+on:
+  pull_request:
+    paths: ["databricks/**", ".github/workflows/databricks.yml"]
+  push:
+    branches: [main]
+    paths: ["databricks/**", ".github/workflows/databricks.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC -> Entra ID -> Databricks, no token stored
+
+env:
+  DATABRICKS_AUTH_TYPE: github-oidc-azure
+  DATABRICKS_HOST: https://adb-7405616056780761.1.azuredatabricks.net
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+
+concurrency:
+  group: databricks-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: databricks
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uvx --with requests pytest -q tests
+      - uses: databricks/setup-cli@1bca69a5e7bb003a1e8185ee32366bf05d3acbad # v1.30.0
+      - run: databricks bundle validate -t prod
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: databricks/setup-cli@1bca69a5e7bb003a1e8185ee32366bf05d3acbad # v1.30.0
+      - run: databricks bundle deploy -t prod
+      - name: Refresh gold tables
+        run: databricks bundle run smard_refresh -t prod
