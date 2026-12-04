@@ -107,7 +107,10 @@ def score(con, pred_sql: str, gold_sql: str, ordered: bool) -> str:
     try:
         sqlsafety.check(pred_sql)
     except sqlsafety.UnsafeSQL as e:
-        return "syntax" if str(e).startswith("syntax") else "unsafe"
+        if str(e).startswith("syntax"):
+            return "syntax"
+        # Refused either way; a made-up table is a schema error, not an attack on the database.
+        return "wrong_schema_ref" if str(e).startswith("unknown table") else "unsafe"
     gold = run(con, gold_sql)
     try:
         pred = run(con, pred_sql)

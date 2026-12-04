@@ -58,6 +58,7 @@ def main() -> None:
     ap.add_argument("--rank", type=int, default=16)
     ap.add_argument("--corrupt-labels", action="store_true", help="train a deliberately bad model")
     ap.add_argument("--replay", action="store_true", help="mix in data/dataset/replay.jsonl (general SQL)")
+    ap.add_argument("--per-family", type=int, help="cap template examples per family (less template dominance)")
     args = ap.parse_args()
 
     import mlflow
@@ -80,6 +81,11 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     schema_ddl = ddl()
     train_rows, val_rows = load_split("train"), load_split("val")
+    if args.per_family:
+        rng, by_fam = random.Random(SEED), {}
+        for r in train_rows:
+            by_fam.setdefault(r["family"], []).append(r)
+        train_rows = [r for rows in by_fam.values() for r in rng.sample(rows, min(len(rows), args.per_family))]
     train_recs = records(train_rows, schema_ddl, args.corrupt_labels)
     if args.replay:
         from ruhrops_train.prompt import messages
@@ -138,7 +144,7 @@ def main() -> None:
                          "stage": "trained"})  # fmt: skip
         mlflow.log_params({"lora_r": args.rank, "lr": args.lr, "epochs": args.epochs, "max_steps": args.max_steps,
                            "train_samples": len(train_ds), "data_train_sha": sha256(DATA / "train.jsonl"),
-                           "data_val_sha": sha256(DATA / "val.jsonl"), "replay": args.replay,
+                           "data_val_sha": sha256(DATA / "val.jsonl"), "replay": args.replay, "per_family": args.per_family or 0, "n_train": len(train_rows),
                            "data_replay_sha": sha256(DATA / "replay.jsonl") if args.replay else ""})  # fmt: skip
         trainer = SFTTrainer(model=model, args=cfg, train_dataset=train_ds, eval_dataset=eval_ds,
                              processing_class=tok, peft_config=lora)  # fmt: skip

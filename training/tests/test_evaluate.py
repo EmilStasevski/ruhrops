@@ -1,6 +1,8 @@
 import datetime as dt
 
-from ruhrops_train.evaluate import extract_sql, results_match
+import duckdb
+
+from ruhrops_train.evaluate import extract_sql, results_match, score
 
 
 def test_extract_sql_from_fence_and_prose():
@@ -24,3 +26,10 @@ def test_column_order_ignored_row_order_respected():
 def test_shape_mismatch():
     assert not results_match([(1,)], [(1, 2)], ordered=False)
     assert not results_match([(1,)], [(1,), (1,)], ordered=False)
+
+
+def test_unknown_table_is_schema_error_not_unsafe():
+    con = duckdb.connect()
+    con.execute("CREATE TABLE energy_daily (x INT)")
+    assert score(con, "SELECT * FROM energy_yearly", "SELECT 1", False) == "wrong_schema_ref"
+    assert score(con, "SELECT * FROM read_csv('/etc/passwd')", "SELECT 1", False) == "unsafe"
