@@ -1,0 +1,24 @@
+# SSH tunnel to the large model on the shared Ada server (rtx48).
+# Uses only the normal SSH login; nothing is installed or opened on rtx48.
+# Own connection (no ControlMaster sharing), so the forward lives and dies with this unit.
+# On demand, not enabled at boot:
+#   systemctl --user start ruhrops-ada-tunnel   # demo / measurements
+#   systemctl --user stop ruhrops-ada-tunnel
+# BIND: 127.0.0.1 for local use; set to this machine's Tailscale IP (Day 5)
+# so AKS can reach it through Tailscale. vLLM still requires its API key.
+[Unit]
+Description=RuhrOps SSH tunnel to vLLM on rtx48
+After=network-online.target
+
+[Service]
+Environment=BIND=127.0.0.1
+Environment=LOCAL_PORT=8001
+ExecStart=/usr/bin/ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes \
+  -o ControlMaster=no -o ControlPath=none \
+  -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+  -L ${BIND}:${LOCAL_PORT}:127.0.0.1:8001 rtx48
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target

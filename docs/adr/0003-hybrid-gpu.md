@@ -24,9 +24,15 @@
 - **RTX 6000 Ada** serves the large model (Qwen2.5-Coder-32B-Instruct-AWQ,
   capped at 30 GB) as a strong baseline, for LLM-generated test questions,
   and as the escalation target for routing.
-- The Ada server is shared. A watcher script waits until 31 GB is free
-  three checks in a row, then starts vLLM on localhost only. Clients reach it
-  through SSH; nothing listens on a public port.
+- The Ada server is shared, and we have no root there (no Tailscale, no
+  k3s). A watcher script waits until 31 GB is free three checks in a row,
+  then starts vLLM as a user process on 127.0.0.1 with an API key.
+- The 5060 Ti machine is the relay: an on-demand systemd user service holds
+  one SSH connection to the Ada server with a port forward
+  (`serving/ada/ruhrops-ada-tunnel.service`). It runs only for demos and
+  measurements. Nothing is installed or opened on the Ada server; for AKS
+  (Day 5) the forward binds to this machine's Tailscale address, so only the
+  one machine that is already in Tailscale has to be reachable.
 - Models move between the two worlds only as registry entries: the adapter
   is logged to MLflow and registered in Unity Catalog after the evaluation
   gate. Deployments then reference a registry version.
@@ -38,5 +44,6 @@
 - The large model is not always available. Everything that depends on it
   (routing, large-model baseline, LLM-generated tests) degrades gracefully:
   the small model and the template test sets work without it.
-- Private connectivity between AKS and both GPUs (Tailscale) is needed before
-  AKS can route traffic to them; until then evaluation runs locally.
+- AKS reaches both GPUs through one Tailscale node (the 5060 Ti machine).
+  The large model is only reachable while the tunnel runs and the Ada GPU
+  has room; the router must treat it as optional.
