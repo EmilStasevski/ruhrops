@@ -1,0 +1,3 @@
+# Small model on the RTX 5060 Ti. NodePort so AKS reaches it through Tailscale
+# (100.92.161.92:30800); vLLM requires its API key.
+service: {nodePort: 30800}

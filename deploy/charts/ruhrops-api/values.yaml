@@ -58,3 +58,7 @@ keyVault:
   clientId: ""
   tenantId: ""
   name: ""
+loadgen:
+  enabled: false
+  target: http://envoy-public.envoy-gateway-system/v1/ask
+  rps: 1

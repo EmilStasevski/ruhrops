@@ -1,0 +1,10 @@
+# Prometheus on AKS scrapes this through the Tailscale egress proxy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dcgm-exporter-nodeport
+  namespace: ruhrops
+spec:
+  type: NodePort
+  selector: {app.kubernetes.io/name: dcgm-exporter}
+  ports: [{name: metrics, port: 9400, targetPort: 9400, nodePort: 30940}]

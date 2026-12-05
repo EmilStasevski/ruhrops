@@ -23,3 +23,4 @@ gateway:
 monitoring: {enabled: true}
 networkPolicy: {enabled: true}
 rollout: {enabled: true}
+loadgen: {enabled: true, rps: 1}

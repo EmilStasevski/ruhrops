@@ -1,0 +1,15 @@
+# GPU metrics (power, energy, utilisation) without root and without SYS_ADMIN:
+# profiling metrics (DCGM_FI_PROF_*) are not needed here.
+runtimeClassName: nvidia
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  allowPrivilegeEscalation: false
+  capabilities: {drop: [ALL]}
+extraEnv:
+  - {name: NVIDIA_MIG_MONITOR_DEVICES, value: ""}
+  - {name: NVIDIA_VISIBLE_DEVICES, value: all}
+serviceMonitor: {enabled: false}
+resources:
+  requests: {cpu: 20m, memory: 128Mi}
+  limits: {memory: 512Mi}
