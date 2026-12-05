@@ -76,7 +76,12 @@ def champion_eval() -> tuple[dict, str]:
     client = mlflow.MlflowClient()
     try:
         mv = client.get_model_version_by_alias(MODEL_NAME, "champion")
-    except mlflow.exceptions.MlflowException:  # no model or no alias yet
+    except mlflow.exceptions.MlflowException as e:
+        # Only "does not exist" means no champion yet. Anything else (expired login, permissions,
+        # network) must stop the gate: treating it as "no champion" would compare against the
+        # base model and, with --register, crown the candidate champion without a canary.
+        if e.error_code != "RESOURCE_DOES_NOT_EXIST":
+            raise
         return json.loads((EVAL_DIR / "base.json").read_text()), "base model (no champion yet)"
     with tempfile.TemporaryDirectory() as d:
         path = mlflow.artifacts.download_artifacts(

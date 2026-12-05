@@ -24,7 +24,7 @@ if [ -n "${LORAS:-}" ]; then
     i=$((i + 1))
   done
 fi
-helm upgrade --install vllm-small deploy/charts/vllm -n $NS -f deploy/envs/k3s/vllm-small.yaml "${lora[@]}"
+helm upgrade --install vllm-small deploy/charts/vllm -n $NS -f deploy/envs/k3s/vllm-small.yaml "${lora[@]}" ${VLLM_EXTRA:-}
 
 helm repo add gpu-helm-charts https://nvidia.github.io/dcgm-exporter/helm-charts >/dev/null 2>&1 || true
 helm upgrade --install dcgm-exporter gpu-helm-charts/dcgm-exporter --version 4.10.0 -n $NS \
