@@ -1,0 +1,11 @@
+image: ghcr.io/tailscale/tailscale:v1.106.4
+hostname: aks-ruhrops
+proxyPort: 1055
+# Workload identity (persistent stack output tailscale_identity_client_id) and
+# the vault holding secret "tailscale-authkey" (scripts/store-tailscale-key.sh).
+azure:
+  clientId: ""
+  tenantId: ""
+  keyVaultName: ""
+# Namespaces whose pods may use the proxy.
+allowFrom: [ruhrops, monitoring]

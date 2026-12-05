@@ -7,3 +7,7 @@ output "acr_login_server" { value = azurerm_container_registry.main.login_server
 output "databricks_host" { value = "https://${azurerm_databricks_workspace.main.workspace_url}" }
 output "databricks_workspace_id" { value = azurerm_databricks_workspace.main.id }
 output "uc_access_connector_id" { value = azurerm_databricks_access_connector.uc.id }
+output "tailscale_identity_id" { value = azurerm_user_assigned_identity.tailscale.id }
+output "tailscale_identity_client_id" { value = azurerm_user_assigned_identity.tailscale.client_id }
+output "api_identity_id" { value = azurerm_user_assigned_identity.api.id }
+output "api_identity_client_id" { value = azurerm_user_assigned_identity.api.client_id }

@@ -1,0 +1,39 @@
+# kube-prometheus-stack sized for 2 x B2s_v2 nodes.
+alertmanager: {enabled: false}
+kubeEtcd: {enabled: false}
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeProxy: {enabled: false}
+defaultRules:
+  rules: {etcd: false, kubeControllerManager: false, kubeSchedulerAlerting: false, kubeSchedulerRecording: false, kubeProxy: false}
+prometheusOperator:
+  resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}
+kube-state-metrics:
+  resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}
+prometheus-node-exporter:
+  resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    scrapeInterval: 15s
+    resources: {requests: {cpu: 100m, memory: 400Mi}, limits: {memory: 1Gi}}
+    # Pick up PodMonitors/ServiceMonitors from every namespace, not just this release.
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    # The GPUs at home, through the Tailscale egress proxy (ADR 0003).
+    additionalScrapeConfigs:
+      - job_name: vllm-small
+        proxy_url: http://tailscale-egress.tailscale:1055
+        static_configs: [{targets: ["100.92.161.92:30800"], labels: {gpu: rtx-5060-ti, model: small}}]
+      - job_name: vllm-large
+        proxy_url: http://tailscale-egress.tailscale:1055
+        static_configs: [{targets: ["100.92.161.92:8001"], labels: {gpu: rtx-6000-ada, model: large}}]
+      - job_name: dcgm-5060ti
+        proxy_url: http://tailscale-egress.tailscale:1055
+        static_configs: [{targets: ["100.92.161.92:30940"], labels: {gpu: rtx-5060-ti}}]
+grafana:
+  # Created by scripts/bootstrap-gitops.sh (a generated password would change on every Argo CD sync).
+  admin: {existingSecret: grafana-admin, userKey: user, passwordKey: password}
+  resources: {requests: {cpu: 20m, memory: 96Mi}, limits: {memory: 256Mi}}
+  sidecar:
+    dashboards: {enabled: true, label: grafana_dashboard, searchNamespace: ALL}

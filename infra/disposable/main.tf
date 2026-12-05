@@ -80,6 +80,11 @@ resource "azurerm_kubernetes_cluster" "main" {
     type = "SystemAssigned"
   }
 
+  # Secrets Store CSI driver: pods mount Key Vault secrets via workload identity.
+  key_vault_secrets_provider {
+    secret_rotation_enabled = true
+  }
+
   network_profile {
     network_plugin      = "azure"
     network_plugin_mode = "overlay"
@@ -111,4 +116,25 @@ resource "azurerm_role_assignment" "cluster_admin" {
   scope                = azurerm_kubernetes_cluster.main.id
   role_definition_name = "Azure Kubernetes Service RBAC Cluster Admin"
   principal_id         = each.value
+}
+
+# ---- Tailscale egress: the one pod that joins the tailnet (ADR 0003) -------
+# The identity and its Key Vault access are persistent (stable client ID in
+# Git); only the trust in this cluster's OIDC issuer is created per cluster.
+resource "azurerm_federated_identity_credential" "tailscale" {
+  name                = "aks-tailscale"
+  resource_group_name = data.terraform_remote_state.persistent.outputs.data_resource_group
+  parent_id           = data.terraform_remote_state.persistent.outputs.tailscale_identity_id
+  audience            = ["api://AzureADTokenExchange"]
+  issuer              = azurerm_kubernetes_cluster.main.oidc_issuer_url
+  subject             = "system:serviceaccount:tailscale:tailscale"
+}
+
+resource "azurerm_federated_identity_credential" "api" {
+  name                = "aks-api"
+  resource_group_name = data.terraform_remote_state.persistent.outputs.data_resource_group
+  parent_id           = data.terraform_remote_state.persistent.outputs.api_identity_id
+  audience            = ["api://AzureADTokenExchange"]
+  issuer              = azurerm_kubernetes_cluster.main.oidc_issuer_url
+  subject             = "system:serviceaccount:ruhrops:api"
 }

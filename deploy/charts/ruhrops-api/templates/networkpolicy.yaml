@@ -1,0 +1,17 @@
+{{- if .Values.networkPolicy.enabled }}
+# Ingress to the API only from the gateway, Prometheus and the load generator.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range .Values.networkPolicy.allowFromNamespaces }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
+        {{- end }}
+        - podSelector: {matchLabels: {app.kubernetes.io/name: loadgen}}
+      ports: [{port: 8080, protocol: TCP}]
+{{- end }}

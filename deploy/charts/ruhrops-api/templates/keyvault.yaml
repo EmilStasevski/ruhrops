@@ -1,0 +1,37 @@
+{{- if .Values.keyVault.enabled }}
+# AKS: keys come from Key Vault through workload identity and are synced into
+# the same Secret names the k3s install creates by hand.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api
+  annotations:
+    azure.workload.identity/client-id: {{ required "keyVault.clientId" .Values.keyVault.clientId | quote }}
+---
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata:
+  name: ruhrops-keys
+spec:
+  provider: azure
+  parameters:
+    usePodIdentity: "false"
+    clientID: {{ .Values.keyVault.clientId | quote }}
+    keyvaultName: {{ required "keyVault.name" .Values.keyVault.name | quote }}
+    tenantId: {{ required "keyVault.tenantId" .Values.keyVault.tenantId | quote }}
+    objects: |
+      array:
+        - |
+          objectName: small-api-key
+          objectType: secret
+        - |
+          objectName: large-api-key
+          objectType: secret
+        - |
+          objectName: gateway-api-key
+          objectType: secret
+  secretObjects:
+    - {secretName: {{ .Values.small.apiKeySecret }}, type: Opaque, data: [{objectName: small-api-key, key: key}]}
+    - {secretName: {{ .Values.large.apiKeySecret }}, type: Opaque, data: [{objectName: large-api-key, key: key}]}
+    - {secretName: gateway-api-keys, type: Opaque, data: [{objectName: gateway-api-key, key: demo}]}
+{{- end }}

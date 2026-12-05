@@ -6,6 +6,18 @@ metadata:
 spec:
   selector: {app.kubernetes.io/instance: {{ .Release.Name }}}
   ports: [{name: http, port: {{ .Values.service.port }}, targetPort: http}]
+{{- if .Values.rollout.enabled }}
+---
+# Argo Rollouts points this at the canary ReplicaSet during a rollout.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-canary
+  labels: {app.kubernetes.io/name: ruhrops-api, app.kubernetes.io/part-of: ruhrops}
+spec:
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports: [{name: http, port: {{ .Values.service.port }}, targetPort: http}]
+{{- end }}
 {{- if and .Values.large.enabled .Values.large.external.enabled }}
 ---
 # The large model runs outside Kubernetes (shared Ada server, no root). This

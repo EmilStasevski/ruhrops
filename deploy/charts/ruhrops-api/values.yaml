@@ -25,3 +25,36 @@ service:
 resources:
   requests: {cpu: 100m, memory: 256Mi}
   limits: {memory: 512Mi}
+# Proxy for model URLs (AKS: the Tailscale egress pod). Empty on k3s.
+httpProxy: ""
+gateway:
+  enabled: false
+  name: public
+  namespace: gateway
+  apiKeySecret: ""   # gateway-api-keys when keyVault.enabled
+monitoring:
+  enabled: false
+networkPolicy:
+  enabled: false
+  allowFromNamespaces: [gateway, envoy-gateway-system, monitoring]
+rollout:
+  enabled: false
+  steps:
+    - setWeight: 20
+    - pause: {duration: 3m}
+    - setWeight: 50
+    - pause: {duration: 3m}
+  analysis:
+    prometheus: http://monitoring-kube-prometheus-prometheus.monitoring:9090
+    interval: 1m
+    count: 6
+    failureLimit: 1
+    window: 2m
+    minRequests: 10
+    maxFailureRate: 0.35
+    maxP95Seconds: 4
+keyVault:
+  enabled: false
+  clientId: ""
+  tenantId: ""
+  name: ""

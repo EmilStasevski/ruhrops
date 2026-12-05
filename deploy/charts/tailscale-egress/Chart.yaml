@@ -1,0 +1,6 @@
+apiVersion: v2
+name: tailscale-egress
+description: One userspace Tailscale node on AKS with an HTTP proxy to the home GPUs (no privileges, no TUN)
+type: application
+version: 0.1.0
+appVersion: "v1.106.4"

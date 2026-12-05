@@ -1,0 +1,25 @@
+# AKS release of the API. A model release changes modelVersion and small.model
+# in a pull request; Argo CD syncs, Argo Rollouts runs the canary.
+image: acrruhropsm4xu7.azurecr.io/ruhrops-api:0.1.0
+imagePullPolicy: IfNotPresent
+replicas: 2
+modelVersion: base
+small:
+  # vLLM on the k3s host (NodePort), reached through the tailnet
+  url: http://100.92.161.92:30800/v1
+  model: ruhrops-small
+large:
+  url: http://100.92.161.92:8001/v1
+  external: {enabled: false}
+httpProxy: http://tailscale-egress.tailscale:1055
+keyVault:
+  enabled: true
+  clientId: API_CLIENT_ID
+  tenantId: 67a32438-8ff3-4cfc-93fa-5b427a2daf6a
+  name: kv-ruhrops-m4xu7
+gateway:
+  enabled: true
+  apiKeySecret: gateway-api-keys
+monitoring: {enabled: true}
+networkPolicy: {enabled: true}
+rollout: {enabled: true}

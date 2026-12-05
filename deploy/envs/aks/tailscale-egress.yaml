@@ -1,0 +1,4 @@
+azure:
+  clientId: 78df1212-836f-4dae-a1ec-797f5f57416d
+  tenantId: 67a32438-8ff3-4cfc-93fa-5b427a2daf6a
+  keyVaultName: kv-ruhrops-m4xu7

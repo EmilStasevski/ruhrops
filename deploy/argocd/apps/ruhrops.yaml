@@ -1,0 +1,25 @@
+# The model release: a pull request that changes deploy/envs/aks/ruhrops-api.yaml
+# (modelVersion, small.model) starts a canary; the analysis promotes or rolls back.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ruhrops
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "2"}
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/EmilStasevski/ruhrops.git
+    targetRevision: main
+    path: deploy/charts/ruhrops-api
+    helm:
+      releaseName: api
+      valueFiles: [../../envs/aks/ruhrops-api.yaml]
+  destination: {server: https://kubernetes.default.svc, namespace: ruhrops}
+  # Argo Rollouts owns the canary weights on the HTTPRoute.
+  ignoreDifferences:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, jsonPointers: [/spec/rules/0/backendRefs]}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, RespectIgnoreDifferences=true, SkipDryRunOnMissingResource=true]
+    retry: {limit: 10, backoff: {duration: 20s, maxDuration: 3m}}

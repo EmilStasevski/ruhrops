@@ -1,0 +1,46 @@
+{{- if .Values.monitoring.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  podMetricsEndpoints: [{port: http, path: /metrics/, interval: 15s}]
+{{- end }}
+{{- if .Values.rollout.enabled }}
+---
+# Canary health, measured on the canary's own model version only.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ .Release.Name }}-canary-health
+spec:
+  args: [{name: version}]
+  metrics:
+    {{- $a := .Values.rollout.analysis }}
+    - name: small-model-failure-rate
+      # Share of the small model's answers that were not runnable, non-empty SQL.
+      # Too few requests -> NaN -> inconclusive is avoided by requiring traffic first.
+      interval: {{ $a.interval }}
+      count: {{ $a.count }}
+      failureLimit: {{ $a.failureLimit }}
+      successCondition: "len(result) > 0 && result[0] <= {{ $a.maxFailureRate }}"
+      provider:
+        prometheus:
+          address: {{ $a.prometheus }}
+          query: |
+            sum(increase(ruhrops_model_requests_total{model="small",outcome!="ok",version="{{`{{args.version}}`}}"}[{{ $a.window }}]))
+            /
+            clamp_min(sum(increase(ruhrops_model_requests_total{model="small",version="{{`{{args.version}}`}}"}[{{ $a.window }}])), {{ $a.minRequests }})
+    - name: p95-latency
+      interval: {{ $a.interval }}
+      count: {{ $a.count }}
+      failureLimit: {{ $a.failureLimit }}
+      successCondition: "len(result) == 0 || isNaN(result[0]) || result[0] <= {{ $a.maxP95Seconds }}"
+      provider:
+        prometheus:
+          address: {{ $a.prometheus }}
+          query: |
+            histogram_quantile(0.95, sum by (le) (rate(ruhrops_request_seconds_bucket{version="{{`{{args.version}}`}}"}[{{ $a.window }}])))
+{{- end }}

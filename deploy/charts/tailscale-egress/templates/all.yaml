@@ -1,0 +1,103 @@
+{{- $labels := dict "app.kubernetes.io/name" "tailscale-egress" "app.kubernetes.io/part-of" "ruhrops" -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tailscale
+  annotations:
+    azure.workload.identity/client-id: {{ required "azure.clientId" .Values.azure.clientId | quote }}
+---
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata:
+  name: tailscale-authkey
+spec:
+  provider: azure
+  parameters:
+    usePodIdentity: "false"
+    clientID: {{ .Values.azure.clientId | quote }}
+    keyvaultName: {{ required "azure.keyVaultName" .Values.azure.keyVaultName | quote }}
+    tenantId: {{ required "azure.tenantId" .Values.azure.tenantId | quote }}
+    objects: |
+      array:
+        - |
+          objectName: tailscale-authkey
+          objectType: secret
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tailscale-egress
+  labels: {{- toYaml $labels | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}   # one tailnet node, one name
+  selector:
+    matchLabels: {app.kubernetes.io/name: tailscale-egress}
+  template:
+    metadata:
+      labels:
+        {{- toYaml $labels | nindent 8 }}
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: tailscale
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: tailscale
+          image: {{ .Values.image }}
+          # The key is read from the CSI mount, never put into an env var in Git.
+          command: [/bin/sh, -c, 'TS_AUTHKEY="$(cat /kv/tailscale-authkey)" exec /usr/local/bin/containerboot']
+          env:
+            - {name: TS_USERSPACE, value: "true"}          # no TUN, no NET_ADMIN
+            - {name: TS_KUBE_SECRET, value: ""}           # state in memory: the key is ephemeral
+            - {name: TS_STATE_DIR, value: /tmp/ts}
+            - {name: TS_SOCKET, value: /tmp/ts/tailscaled.sock}
+            - {name: TS_HOSTNAME, value: {{ .Values.hostname | quote }}}
+            - {name: TS_OUTBOUND_HTTP_PROXY_LISTEN, value: "0.0.0.0:{{ .Values.proxyPort }}"}
+            - {name: TS_ACCEPT_DNS, value: "false"}
+          ports: [{name: proxy, containerPort: {{ .Values.proxyPort }}}]
+          readinessProbe:
+            tcpSocket: {port: proxy}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: kv, mountPath: /kv, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: kv
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes: {secretProviderClass: tailscale-authkey}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tailscale-egress
+  labels: {{- toYaml $labels | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: tailscale-egress}
+  ports: [{name: proxy, port: {{ .Values.proxyPort }}, targetPort: proxy}]
+---
+# Only the API and Prometheus may use the way into the tailnet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tailscale-egress
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: tailscale-egress}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range .Values.allowFrom }}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ . }}}}
+        {{- end }}
+      ports: [{port: {{ .Values.proxyPort }}, protocol: TCP}]

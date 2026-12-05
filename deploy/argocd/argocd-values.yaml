@@ -1,0 +1,23 @@
+# Argo CD for a 2-node, 4-vCPU cluster: no Dex, no notifications, no HA.
+dex: {enabled: false}
+notifications: {enabled: false}
+configs:
+  params:
+    server.insecure: true          # reached via kubectl port-forward only
+  cm:
+    timeout.reconciliation: 60s
+  repositories:
+    envoy-gateway:
+      type: helm
+      name: envoy-gateway
+      url: docker.io/envoyproxy
+      enableOCI: "true"
+controller:
+  resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 768Mi}}
+repoServer:
+  resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+server:
+  resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}
+redis:
+  resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 128Mi}}
+applicationSet: {replicas: 1, resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 128Mi}}}

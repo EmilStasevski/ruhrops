@@ -1,0 +1,15 @@
+# GatewayClass and the public Gateway, after Envoy Gateway's CRDs exist.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: argocd
+  annotations: {argocd.argoproj.io/sync-wave: "1"}
+spec:
+  project: default
+  source: {repoURL: https://github.com/EmilStasevski/ruhrops.git, targetRevision: main, path: deploy/platform/gateway}
+  destination: {server: https://kubernetes.default.svc, namespace: gateway}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true, SkipDryRunOnMissingResource=true]
+    retry: {limit: 10, backoff: {duration: 20s, maxDuration: 3m}}

@@ -1,5 +1,10 @@
+{{- if .Values.rollout.enabled }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+{{- else }}
 apiVersion: apps/v1
 kind: Deployment
+{{- end }}
 metadata:
   name: {{ .Release.Name }}
   labels: &labels
@@ -8,17 +13,43 @@ metadata:
     app.kubernetes.io/part-of: ruhrops
 spec:
   replicas: {{ .Values.replicas }}
+  revisionHistoryLimit: 3
   selector:
     matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  {{- if .Values.rollout.enabled }}
+  strategy:
+    canary:
+      stableService: {{ .Release.Name }}
+      canaryService: {{ .Release.Name }}-canary
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI:
+            httpRoute: {{ .Release.Name }}
+            namespace: {{ .Release.Namespace }}
+      analysis:   # runs for the whole rollout; any failure aborts and routes back to stable
+        templates: [{templateName: {{ .Release.Name }}-canary-health}]
+        startingStep: 1
+        args:
+          - {name: version, value: {{ .Values.modelVersion | quote }}}
+      steps: {{- toYaml .Values.rollout.steps | nindent 8 }}
+  {{- end }}
   template:
     metadata:
-      labels: *labels
+      labels:
+        <<: *labels
+        model-version: {{ .Values.modelVersion | quote }}
+        {{- if .Values.keyVault.enabled }}
+        azure.workload.identity/use: "true"
+        {{- end }}
       annotations:
         prometheus.io/scrape: "true"
         prometheus.io/port: "8080"
         prometheus.io/path: /metrics/
     spec:
       automountServiceAccountToken: false
+      {{- if .Values.keyVault.enabled }}
+      serviceAccountName: api
+      {{- end }}
       securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: api
@@ -35,6 +66,10 @@ spec:
             - {name: LARGE_MODEL, value: {{ .Values.large.model | quote }}}
             - {name: LARGE_API_KEY, valueFrom: {secretKeyRef: {name: {{ .Values.large.apiKeySecret }}, key: key, optional: true}}}
             {{- end }}
+            {{- with .Values.httpProxy }}
+            - {name: HTTP_PROXY, value: {{ . | quote }}}     # models are reached through the tailnet
+            - {name: NO_PROXY, value: ".svc,.cluster.local,localhost,127.0.0.1"}
+            {{- end }}
           ports: [{name: http, containerPort: 8080}]
           readinessProbe:
             httpGet: {path: /readyz, port: http}
@@ -48,5 +83,14 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
-          volumeMounts: [{name: tmp, mountPath: /tmp}]
-      volumes: [{name: tmp, emptyDir: {}}]
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if .Values.keyVault.enabled }}
+            - {name: keys, mountPath: /kv, readOnly: true}
+            {{- end }}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        {{- if .Values.keyVault.enabled }}
+        - name: keys
+          csi: {driver: secrets-store.csi.k8s.io, readOnly: true, volumeAttributes: {secretProviderClass: ruhrops-keys}}
+        {{- end }}

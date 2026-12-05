@@ -146,3 +146,41 @@ resource "azurerm_consumption_budget_subscription" "main" {
     }
   }
 }
+
+# Workload identity of the Tailscale egress pod on AKS. Persistent, so its
+# client ID can live in Git; disposable/ adds the per-cluster federation.
+resource "azurerm_user_assigned_identity" "tailscale" {
+  name                = "id-${var.prefix}-tailscale"
+  resource_group_name = azurerm_resource_group.data.name
+  location            = azurerm_resource_group.data.location
+  tags                = local.tags
+}
+
+# Read access to this one secret only, not the whole vault. The secret itself
+# is put there by hand (scripts/store-tailscale-key.sh), never by Terraform.
+resource "azurerm_role_assignment" "tailscale_secret" {
+  scope                = "${azurerm_key_vault.main.id}/secrets/tailscale-authkey"
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.tailscale.principal_id
+}
+
+# Workload identity of the API pods on AKS: the model API keys and the
+# gateway's client key. Values are put into the vault by hand
+# (scripts/store-api-keys.sh), never by Terraform.
+locals {
+  api_secrets = ["small-api-key", "large-api-key", "gateway-api-key"]
+}
+
+resource "azurerm_user_assigned_identity" "api" {
+  name                = "id-${var.prefix}-api"
+  resource_group_name = azurerm_resource_group.data.name
+  location            = azurerm_resource_group.data.location
+  tags                = local.tags
+}
+
+resource "azurerm_role_assignment" "api_secrets" {
+  for_each             = toset(local.api_secrets)
+  scope                = "${azurerm_key_vault.main.id}/secrets/${each.value}"
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.api.principal_id
+}
