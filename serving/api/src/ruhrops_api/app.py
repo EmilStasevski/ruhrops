@@ -48,7 +48,7 @@ def endpoint_from_env(prefix: str, default_model: str) -> Endpoint | None:
     url = os.environ.get(f"{prefix}_URL")
     if not url:
         return None
-    key = os.environ.get(f"{prefix}_API_KEY")
+    key = (os.environ.get(f"{prefix}_API_KEY") or "").strip()  # secrets made from files often end in \n
     if not key and (f := os.environ.get(f"{prefix}_API_KEY_FILE")) and Path(f).exists():
         key = Path(f).read_text().strip()
     return Endpoint(prefix.lower(), url.rstrip("/"), os.environ.get(f"{prefix}_MODEL", default_model), key)
@@ -82,6 +82,7 @@ class Ask(BaseModel):
 
 
 class Answer(BaseModel):
+    release: str  # MODEL_VERSION of the API pod that answered (canary or stable)
     question: str
     sql: str
     columns: list[str]
@@ -193,10 +194,10 @@ def create_app(
         if fallback is None:
             m_answers.labels("none", "failed", v).inc()
             return JSONResponse(status_code=422, content={"detail": "no model produced runnable SQL",
-                                                          "attempts": attempts})  # fmt: skip
+                                                          "release": v, "attempts": attempts})  # fmt: skip
         ep, sql, cols, rows = fallback
         m_answers.labels(ep.name, "ok", v).inc()
-        return Answer(question=req.question, sql=sql, columns=cols,
+        return Answer(release=v, question=req.question, sql=sql, columns=cols,
                       rows=[[_json(x) for x in r] for r in rows[:MAX_ROWS]], truncated=len(rows) > MAX_ROWS,
                       model=ep.name, model_version=v if ep.name == "small" else ep.model,
                       escalated=ep is not eps[0], attempts=attempts, seconds=round(seconds, 3))  # fmt: skip

@@ -1,6 +1,6 @@
 # AKS release of the API. A model release changes modelVersion and small.model
 # in a pull request; Argo CD syncs, Argo Rollouts runs the canary.
-image: acrruhropsm4xu7.azurecr.io/ruhrops-api:0.1.0@sha256:3eaf7c5dd100c4f9a5389f7085e28a3c9d2bdc3499718b9612e9ab2209965a55
+image: acrruhropsm4xu7.azurecr.io/ruhrops-api:0.2.0@sha256:0872af432e04ac2e001768614a61b084d75c38f5abfd2efd269c9b00b8fa42f3
 imagePullPolicy: IfNotPresent
 replicas: 2
 modelVersion: base
@@ -23,4 +23,4 @@ gateway:
 monitoring: {enabled: true}
 networkPolicy: {enabled: true}
 rollout: {enabled: true}
-loadgen: {enabled: true, rps: 1}
+loadgen: {enabled: true, rps: 2}

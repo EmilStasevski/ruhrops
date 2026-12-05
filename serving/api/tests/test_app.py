@@ -69,3 +69,19 @@ def test_metrics_carry_model_version(db):
     c.post("/v1/ask", json={"question": "one?"})
     m = c.get("/metrics/").text
     assert 'ruhrops_model_requests_total{model="small",outcome="ok",version="7"} 1.0' in m
+
+
+def test_answer_carries_release(db):
+    c, _ = client(db, {"small": "SELECT 1", "large": "x"}, large=None)
+    assert c.post("/v1/ask", json={"question": "one?"}).json()["release"] == "7"
+    c, _ = client(db, {"small": "DROP TABLE x"}, large=None)
+    assert c.post("/v1/ask", json={"question": "drop?"}).json()["release"] == "7"
+
+
+def test_probe_correctness():
+    from ruhrops_api.loadgen import is_correct
+
+    probe = {"expected": [["2025-01-01", 40.0]], "ordered": False}
+    assert is_correct(probe, {"rows": [["2025-01-01", 40.004]]})
+    assert not is_correct(probe, {"rows": [["2025-01-02", 40.0]]})
+    assert not is_correct(probe, {"detail": "no model produced runnable SQL"})

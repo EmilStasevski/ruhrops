@@ -14,7 +14,7 @@ BACKEND := -backend-config=../backend.hcl
 AUTO := -auto-approve -input=false
 
 .PHONY: up down nuke creds gitops image plan init fmt check
-API_VERSION ?= 0.1.0
+API_VERSION ?= 0.2.0
 
 init:
 	cd infra/persistent && $(TF) init $(BACKEND) -input=false >/dev/null

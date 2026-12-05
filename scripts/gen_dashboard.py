@@ -36,6 +36,10 @@ panels = [
     stat("p95 end-to-end", "histogram_quantile(0.95, sum by (le) (rate(ruhrops_request_seconds_bucket[15m])))",
          12, 0, "s"),  # fmt: skip
     stat("Energy per 100 answers (5060 Ti)", ENERGY, 18, 0, "watth"),
+    ts("Golden questions answered correctly, by release (canary gate)",
+       [('sum by (release) (increase(ruhrops_probe_answers_total{correct="true"}[4m])) '
+         '/ sum by (release) (increase(ruhrops_probe_answers_total[4m]))', "{{release}}")],
+       0, 36, w=24, unit="percentunit"),  # fmt: skip
     ts("Small model failure rate by model version (canary analysis input)", [(SMALL_FAIL, "v{{version}}")],
        0, 4, unit="percentunit"),  # fmt: skip
     ts("p95 latency by model version",

@@ -1,12 +1,13 @@
 {{- if .Values.loadgen.enabled }}
-# Steady demo traffic through the public gateway, so a canary has requests to be judged on.
+# Golden questions through the public gateway (ruhrops_api.loadgen): live
+# accuracy per API release, the main input of the canary analysis.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: loadgen-questions
+  name: loadgen-probes
 data:
-  questions.txt: |
-    {{- .Files.Get "files/questions.txt" | nindent 4 }}
+  probes.jsonl: |
+    {{- .Files.Get "files/probes.jsonl" | nindent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -25,27 +26,25 @@ spec:
       containers:
         - name: loadgen
           image: {{ .Values.image }}
-          command: [python, -c]
-          args:
-            - |
-              import os, random, time, httpx
-              qs = [q for q in open("/q/questions.txt").read().splitlines() if q]
-              url, key, rps = os.environ["TARGET"], os.environ["API_KEY"], float(os.environ["RPS"])
-              c = httpx.Client(timeout=60, trust_env=False)
-              while True:
-                  t = time.time()
-                  try:
-                      r = c.post(url, json={"question": random.choice(qs)}, headers={"x-api-key": key})
-                      print(r.status_code, round(time.time() - t, 2), flush=True)
-                  except httpx.HTTPError as e:
-                      print("error", type(e).__name__, flush=True)
-                  time.sleep(max(0.0, 1 / rps - (time.time() - t)))
+          command: [python, -m, ruhrops_api.loadgen]
           env:
             - {name: TARGET, value: {{ .Values.loadgen.target | quote }}}
             - {name: RPS, value: {{ .Values.loadgen.rps | quote }}}
+            - {name: PROBES, value: /probes/probes.jsonl}
             - {name: API_KEY, valueFrom: {secretKeyRef: {name: {{ .Values.gateway.apiKeySecret }}, key: demo}}}
-          resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 128Mi}}
+          ports: [{name: metrics, containerPort: 9100}]
+          resources: {requests: {cpu: 10m, memory: 96Mi}, limits: {memory: 192Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
-          volumeMounts: [{name: q, mountPath: /q}]
-      volumes: [{name: q, configMap: {name: loadgen-questions}}]
+          volumeMounts: [{name: probes, mountPath: /probes}]
+      volumes: [{name: probes, configMap: {name: loadgen-probes}}]
+{{- if .Values.monitoring.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: loadgen
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: loadgen}}
+  podMetricsEndpoints: [{port: metrics, interval: 15s}]
+{{- end }}
 {{- end }}

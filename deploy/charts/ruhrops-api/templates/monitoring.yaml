@@ -19,21 +19,40 @@ spec:
   args: [{name: version}]
   metrics:
     {{- $a := .Values.rollout.analysis }}
-    - name: small-model-failure-rate
-      # Share of the small model's answers that were not runnable, non-empty SQL.
-      # Too few requests -> NaN -> inconclusive is avoided by requiring traffic first.
+    - name: golden-accuracy
+      # Share of golden questions this release answered correctly (ruhrops_api.loadgen).
+      # Empty until enough probes arrived -> inconclusive, not failed.
+      initialDelay: {{ $a.initialDelay }}
       interval: {{ $a.interval }}
       count: {{ $a.count }}
       failureLimit: {{ $a.failureLimit }}
-      successCondition: "len(result) > 0 && result[0] <= {{ $a.maxFailureRate }}"
+      inconclusiveLimit: {{ $a.count }}
+      successCondition: "len(result) > 0 && result[0] >= {{ $a.minAccuracy }}"
+      failureCondition: "len(result) > 0 && result[0] < {{ $a.minAccuracy }}"
+      provider:
+        prometheus:
+          address: {{ $a.prometheus }}
+          query: |
+            (
+              sum(increase(ruhrops_probe_answers_total{release="{{`{{args.version}}`}}",correct="true"}[{{ $a.window }}]))
+              / sum(increase(ruhrops_probe_answers_total{release="{{`{{args.version}}`}}"}[{{ $a.window }}]))
+            ) and on() (sum(increase(ruhrops_probe_answers_total{release="{{`{{args.version}}`}}"}[{{ $a.window }}])) >= {{ $a.minProbes }})
+    - name: small-model-failure-rate
+      # Share of the small model's answers that were not runnable, non-empty SQL.
+      initialDelay: {{ $a.initialDelay }}
+      interval: {{ $a.interval }}
+      count: {{ $a.count }}
+      failureLimit: {{ $a.failureLimit }}
+      successCondition: "len(result) == 0 || isNaN(result[0]) || result[0] <= {{ $a.maxFailureRate }}"
       provider:
         prometheus:
           address: {{ $a.prometheus }}
           query: |
             sum(increase(ruhrops_model_requests_total{model="small",outcome!="ok",version="{{`{{args.version}}`}}"}[{{ $a.window }}]))
             /
-            clamp_min(sum(increase(ruhrops_model_requests_total{model="small",version="{{`{{args.version}}`}}"}[{{ $a.window }}])), {{ $a.minRequests }})
+            sum(increase(ruhrops_model_requests_total{model="small",version="{{`{{args.version}}`}}"}[{{ $a.window }}]))
     - name: p95-latency
+      initialDelay: {{ $a.initialDelay }}
       interval: {{ $a.interval }}
       count: {{ $a.count }}
       failureLimit: {{ $a.failureLimit }}

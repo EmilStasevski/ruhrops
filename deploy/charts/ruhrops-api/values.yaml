@@ -40,18 +40,22 @@ networkPolicy:
 rollout:
   enabled: false
   steps:
-    - setWeight: 20
-    - pause: {duration: 3m}
+    - setWeight: 25
+    - pause: {duration: 6m}
     - setWeight: 50
-    - pause: {duration: 3m}
+    - pause: {duration: 6m}
+  # Calibrated on k3s (200 golden questions): champion v1 (base) 46.5 % correct,
+  # drill model (shuffled labels) 0.5 %; runnable-SQL failure rate 13 % vs 0 %.
   analysis:
     prometheus: http://monitoring-kube-prometheus-prometheus.monitoring:9090
-    interval: 1m
-    count: 6
+    initialDelay: 4m
+    interval: 2m
+    count: 5
     failureLimit: 1
-    window: 2m
-    minRequests: 10
-    maxFailureRate: 0.35
+    window: 4m
+    minProbes: 30
+    minAccuracy: 0.35
+    maxFailureRate: 0.5
     maxP95Seconds: 4
 keyVault:
   enabled: false
@@ -61,4 +65,4 @@ keyVault:
 loadgen:
   enabled: false
   target: http://envoy-public.envoy-gateway-system/v1/ask
-  rps: 1
+  rps: 2

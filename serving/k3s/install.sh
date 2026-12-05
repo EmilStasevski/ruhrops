@@ -9,7 +9,7 @@ export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/k3s.yaml}"
 NS=ruhrops
 kubectl create namespace $NS --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 for s in vllm-small-key:small_api_key ada-large-key:ada_api_key; do
-  kubectl -n $NS create secret generic "${s%%:*}" --from-file=key="$HOME/.config/ruhrops/${s##*:}" \
+  kubectl -n $NS create secret generic "${s%%:*}" --from-file=key=<(tr -d '\n' < "$HOME/.config/ruhrops/${s##*:}") \
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 done
 

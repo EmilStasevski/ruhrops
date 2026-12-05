@@ -45,7 +45,7 @@ export VLLM_USE_FLASHINFER_SAMPLER=0  # its JIT needs nvcc, not installed for us
   --gpu-memory-utilization "$UTIL" \
   --max-model-len 8192 \
   --max-num-seqs 32 \
-  --enable-prefix-caching \
+  --enable-prefix-caching --generation-config vllm \
   --disable-log-requests > vllm.log 2>&1 &
 pid=$!
 echo "$pid" > vllm.pid
