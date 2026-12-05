@@ -89,8 +89,17 @@ def register(cand: dict, gate_report: dict) -> str:
     from mlflow.models import infer_signature
 
     mlflow = _mlflow()
-    run_id = cand["train_meta"]["mlflow_run_id"]
-    adapter = cand["adapter"]
+    adapter = cand.get("adapter")  # None: the serving base model itself, without a LoRA adapter
+    base_model = cand.get("train_meta", {}).get("serving_base_model", "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ")
+    if adapter:
+        run_id = cand["train_meta"]["mlflow_run_id"]
+    else:
+        from ruhrops_train.train import _databricks_user  # stdlib-only at import time
+
+        mlflow.set_experiment(f"/Users/{_databricks_user()}/ruhrops-train")
+        with mlflow.start_run(run_name=cand["name"]) as run:
+            mlflow.set_tags({"adapter": "none", "serving_base_model": base_model})
+        run_id = run.info.run_id
 
     class Model(mlflow.pyfunc.PythonModel):
         """Serving contract: question -> SQL, via the vLLM server that loads this adapter."""
@@ -126,16 +135,16 @@ def register(cand: dict, gate_report: dict) -> str:
             info = mlflow.pyfunc.log_model(
                 name="sql_assistant",
                 python_model=Model(),
-                artifacts={"adapter": adapter},
+                artifacts={"adapter": adapter} if adapter else None,
                 signature=sig,
                 code_paths=[str(Path(__file__).parent)],
                 pip_requirements=["httpx", "duckdb"],
-                metadata={"base_model": cand["train_meta"]["serving_base_model"]},
+                metadata={"base_model": base_model, "adapter": bool(adapter)},
             )
     mv = mlflow.register_model(info.model_uri, MODEL_NAME)
     client = mlflow.MlflowClient()
     for k, v in {"gate": "passed", "ex_in": cand["summary"]["ex_in"], "ex_ood": cand["summary"]["ex_ood"],
-                 "base_model": cand["train_meta"]["serving_base_model"]}.items():  # fmt: skip
+                 "base_model": base_model, "adapter": "yes" if adapter else "none"}.items():  # fmt: skip
         client.set_model_version_tag(MODEL_NAME, mv.version, k, str(v))
     client.set_registered_model_alias(MODEL_NAME, "candidate", mv.version)
     if gate_report["compared_with"].startswith("base model"):
@@ -147,7 +156,19 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--candidate", required=True, help="name of runs/eval/<name>.json")
     ap.add_argument("--register", action="store_true")
+    ap.add_argument("--bootstrap-base", action="store_true",
+                    help="no champion yet and no fine-tune passed: register the base model as the first champion")  # fmt: skip
     args = ap.parse_args()
+
+    if args.bootstrap_base:
+        champ, label = champion_eval()
+        if not label.startswith("base model"):
+            sys.exit(f"refused: a champion exists ({label})")
+        cand = json.loads((EVAL_DIR / "base.json").read_text())
+        report = {"candidate": "base", "compared_with": "base model (no champion yet)", "passed": True,
+                  "failed": [], "ok": ["bootstrap: first champion is the unmodified serving base model"]}  # fmt: skip
+        print(f"registered {MODEL_NAME} version {register(cand, report)} (base model, champion)")
+        return
 
     cand = json.loads((EVAL_DIR / f"{args.candidate}.json").read_text())
     champ, label = champion_eval()

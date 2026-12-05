@@ -31,10 +31,14 @@ spec:
             - --max-num-seqs={{ .Values.maxNumSeqs }}
             - --enable-prefix-caching
             - --seed=0
-            {{- with .Values.lora }}
+            {{- if .Values.loras }}
             - --enable-lora
             - --max-lora-rank=16
-            - --lora-modules={{ .name }}={{ .path }}
+            - --max-loras={{ len .Values.loras }}
+            - --lora-modules
+            {{- range .Values.loras }}
+            - {{ .name }}=/adapters/{{ .dir }}
+            {{- end }}
             {{- end }}
           env:
             - {name: VLLM_API_KEY, valueFrom: {secretKeyRef: {name: {{ .Values.apiKeySecret }}, key: key}}}

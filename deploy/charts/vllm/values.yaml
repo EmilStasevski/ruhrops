@@ -7,9 +7,9 @@ quantization: awq_marlin
 maxModelLen: 2048
 gpuMemoryUtilization: 0.85
 maxNumSeqs: 32
-# LoRA adapter of the registered model version; empty = base model only.
-# {name: ruhrops-small, path: /adapters/<version>} replaces servedModelName.
-lora: {}
+# LoRA adapters served next to the base model, from adapterHostPath/<dir>.
+# Clients pick one by model name (stable and canary can use different ones).
+loras: []        # - {name: ruhrops-v2, dir: v2}
 adapterHostPath: ""
 # Model weights from this node's Hugging Face cache, read-only and offline.
 hfCacheHostPath: /home/emil/.cache/huggingface

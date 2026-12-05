@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The GPU site: small model, GPU metrics and a local API on k3s (RTX 5060 Ti).
-#   serving/k3s/install.sh                  base model
-#   ADAPTER_DIR=/path/to/adapters ADAPTER=v5 serving/k3s/install.sh   + LoRA adapter
+#   serving/k3s/install.sh                                  base model only
+#   LORAS="ruhrops-drill=drill-bad" serving/k3s/install.sh  + adapters from ~/ruhrops-adapters
 # Needs ~/.kube/k3s.yaml and the keys in ~/.config/ruhrops (see README).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -13,10 +13,16 @@ for s in vllm-small-key:small_api_key ada-large-key:ada_api_key; do
     --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 done
 
+# Adapters: one directory per model version under ADAPTER_DIR, e.g. ~/ruhrops-adapters/drill-bad.
+# LORAS="ruhrops-drill=drill-bad ruhrops-v2=v2" serves them next to the base model.
 lora=()
-if [ -n "${ADAPTER_DIR:-}" ]; then
-  lora=(--set adapterHostPath="$ADAPTER_DIR" --set lora.name=ruhrops-small --set lora.path="/adapters/${ADAPTER}"
-        --set servedModelName=ruhrops-base)
+if [ -n "${LORAS:-}" ]; then
+  lora=(--set adapterHostPath="${ADAPTER_DIR:-$HOME/ruhrops-adapters}")
+  i=0
+  for l in $LORAS; do
+    lora+=(--set "loras[$i].name=${l%%=*}" --set "loras[$i].dir=${l##*=}")
+    i=$((i + 1))
+  done
 fi
 helm upgrade --install vllm-small deploy/charts/vllm -n $NS -f deploy/envs/k3s/vllm-small.yaml "${lora[@]}"
 
