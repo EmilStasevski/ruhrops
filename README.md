@@ -1,54 +1,158 @@
 # RuhrOps
 
-> **Kurzfassung (DE):** Hybride LLMOps-Plattform: Azure als Control Plane, eigene GPUs für Training und Serving. Modelländerungen gelangen nur über Code in Produktion – Datenpipeline, Fine-Tuning, Evaluations-Gate, Registry, Git-Commit, Canary-Rollout, automatischer Rollback.
+> **Kurzfassung (DE):** Hybride LLMOps-Plattform für einen deutsch/englischen Text-to-SQL-Assistenten über öffentliche SMARD-Stromdaten. Azure ist die Control Plane (Terraform, AKS, Databricks, Key Vault), gerechnet wird auf eigenen GPUs (RTX 5060 Ti für Training und kleines Modell, geteilte RTX 6000 Ada für das große Modell). Ein Modell kommt nur über Code in Produktion: Datenpipeline → QLoRA-Training → Evaluations-Gate → Unity-Catalog-Registry → Git-Commit → Canary-Rollout mit automatischem Rollback. Das Canary-Signal ist die gemessene Antwortgenauigkeit auf Fragen mit bekannter Lösung, nicht nur Fehlerraten.
 
-Hybrid LLMOps platform: Azure control plane (Terraform, AKS, Databricks), local GPUs for QLoRA training and vLLM serving. Use case: German/English question assistant over public SMARD electricity data.
+Hybrid LLMOps platform. Azure is the control plane; own GPUs do the compute. A model change reaches users only through code: data pipeline, fine-tune, evaluation gate, registry, Git commit, canary, automatic rollback.
+
+**Use case:** ask in German or English about German electricity data ("Wie hoch war der Strompreis im Mai 2025?"). The model writes DuckDB SQL; the API checks it, runs it read-only and returns rows.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Azure["Azure (control plane)"]
+    DBX["Databricks<br/>Lakeflow SMARD pipeline<br/>MLflow + Unity Catalog registry"]
+    KV["Key Vault"]
+    ACR["ACR (API image, by digest)"]
+    subgraph AKS["AKS (disposable, nightly teardown)"]
+      ARGO["Argo CD<br/>app of apps"]
+      GW["Envoy Gateway<br/>API key auth"]
+      API["ruhrops-api<br/>Argo Rollout<br/>stable / canary"]
+      LG["load generator<br/>200 golden questions"]
+      PROM["Prometheus + Grafana<br/>AnalysisTemplates"]
+      TS["Tailscale egress<br/>(userspace, HTTP proxy)"]
+    end
+  end
+  subgraph Home["Own machine (RTX 5060 Ti 16 GB)"]
+    K3S["k3s: vLLM small<br/>Qwen2.5-Coder-7B AWQ + LoRA"]
+    DCGM["DCGM exporter"]
+    TUN["SSH tunnel service"]
+  end
+  subgraph Ada["Shared server (RTX 6000 Ada 48 GB, no root)"]
+    LARGE["vLLM large<br/>Qwen2.5-Coder-32B AWQ<br/>(watcher waits for free GPU)"]
+  end
+  GH["GitHub (main)"] --> ARGO
+  ARGO --> GW & API & LG & PROM & TS
+  User --> GW --> API
+  LG --> GW
+  API -- "HTTP_PROXY" --> TS
+  PROM -- "proxy_url" --> TS
+  TS -- "tailnet" --> K3S & DCGM & TUN
+  TUN -- "SSH -L" --> LARGE
+  KV -. "CSI + workload identity" .-> API & TS
+  ACR --> API
+  PROM -- "golden accuracy, failure rate, p95" --> API
+  DBX -. "registered model version" .-> GH
+```
+
+Decisions and their reasons are in [`docs/adr/`](docs/adr):
+[0001 region split](docs/adr/0001-region-split.md) ·
+[0002 short-lived AKS and OIDC](docs/adr/0002-short-lived-aks-and-oidc.md) ·
+[0003 hybrid GPUs](docs/adr/0003-hybrid-gpu.md) ·
+[0004 GitOps with Argo CD](docs/adr/0004-gitops-argo-cd.md) ·
+[0005 what the gate and the canary measure](docs/adr/0005-evaluation-gate-and-canary-signal.md)
+
+## How a model reaches users
+
+1. **Data.** Databricks Lakeflow pipeline (bundle in `databricks/`) loads SMARD into bronze/silver/gold tables in Unity Catalog `ruhrops.smard`. A DuckDB snapshot of the gold tables goes into the API image.
+2. **Training data.** `training/src/ruhrops_train/generate.py` builds German/English question–SQL pairs from templates. Two test sets: `test_in` (seen question families) and `test_ood` (question families never trained on). Optional replay of general SQL from b-mc2/sql-create-context (CC BY 4.0).
+3. **Fine-tune.** QLoRA (NF4, r=16, all linear layers, completion-only loss) on the RTX 5060 Ti, about 6.6 GiB peak. Logged to MLflow in Databricks.
+4. **Gate.** `ruhrops_train.gate` compares the candidate with the champion on the *same* test data (hash checked): no unsafe SQL, EX `test_in` ≥ 80 % and no more than 1 point below the champion, EX `test_ood` no more than 2 points below, combined not lower, p95 latency ≤ 1.25 × champion. Only a passing model is registered in Unity Catalog `ruhrops.ml.sql_assistant`.
+5. **Deploy.** A Git commit changes `deploy/envs/aks/ruhrops-api.yaml` (image digest, `modelVersion`, served adapter). Argo CD syncs; Argo Rollouts shifts 25 % → 50 % → 100 % through the Envoy Gateway.
+6. **Canary analysis.** A load generator sends questions with known answers and reports correctness per release. The rollout aborts and returns all traffic to stable if golden accuracy < 35 % (with ≥ 30 probes), the small model's failure rate > 50 %, or p95 > 4 s.
+
+## Results
+
+Execution accuracy (EX) on 215 `test_in` and 230 `test_ood` questions, served base Qwen2.5-Coder-7B-Instruct-AWQ on vLLM 0.30:
+
+| Model | Training data | EX test_in | EX test_ood | Gate |
+| --- | --- | --- | --- | --- |
+| base (no fine-tune) | – | 61.4 % | **37.4 %** | champion v1 |
+| qlora-v1 | 4021 template pairs (older families) | 86.5 % | 10.4 % | rejected |
+| qlora-v2 | 3370 template pairs | 100 % | 17.0 % | rejected |
+| qlora-v3 | v2 + 2000 general SQL replay | 100 % | 20.9 % | rejected (1 unsafe) |
+| qlora-v4 | 812 template pairs (capped per family) + replay | 100 % | 17.0 % | rejected |
+
+**What this shows.** Every fine-tune learned the templates perfectly and lost general SQL ability: question shapes it had not seen dropped from 37 % to 10–21 %. Replay data and capping template dominance helped only a little. The gate did its job: no fine-tune was registered, and the untuned base model became the first champion (`ruhrops.ml.sql_assistant` v1). The next step would be broader training data, not more epochs. Caveat: `test_ood` was looked at after each run, so it is no longer fully unseen; questions written by the large model (`test_llm`) are the clean check when the Ada GPU is free.
+
+**Serving parity.** Evaluated through the live vLLM server, the same model first scored 52.1 % / 47.0 % instead of 61.4 % / 37.4 %. vLLM had applied `repetition_penalty: 1.1` from the model's `generation_config.json`. With `--generation-config=vllm` the served model scores exactly the gate's numbers (run `served-base-k3s`).
+
+**Canary signal.** A drill model trained on shuffled labels writes runnable SQL for 100 % of questions but answers 0.5 % correctly. Error rate alone would promote it, so the canary is judged on live golden-question accuracy:
+
+| On 200 golden questions | champion (base) | drill model |
+| --- | --- | --- |
+| correct answer | 46.5 % | 0.5 % |
+| SQL failed (small model) | 13 % | 0 % |
+
+**Latency** on k3s (RTX 5060 Ti, one request at a time): 0.6–1.4 s per answer end to end; model p95 0.95 s.
+
+**Cost.** GPU cost is electricity, reported as energy per 100 answers on the Grafana dashboard (DCGM power × time). Azure: AKS exists only during demos (2 small nodes, destroyed by `make down` and nightly at 21:00 UTC); budget alerts on the subscription.
+
+## Run it
+
+```bash
+# Azure
+make up          # persistent + Databricks UC + AKS, about 10 min (needs az login)
+make image       # build the API image with the data snapshot, push to ACR
+make gitops      # install Argo CD, hand the cluster to deploy/argocd
+make down        # destroy AKS (also nightly in GitHub Actions)
+
+# Own GPU
+serving/k3s/install.sh                     # vLLM small + DCGM exporter + local API on k3s
+serving/ada/ada.sh start|status|test|stop  # large model on the shared server
+systemctl --user start ruhrops-ada-tunnel  # forward it to this machine (on demand)
+
+# Training
+cd training
+uv run python -m ruhrops_train.generate
+uv run python -m ruhrops_train.train --out runs/qlora-v5 --replay
+uv run python -m ruhrops_train.evaluate --name qlora-v5 --adapter runs/qlora-v5/adapter
+uv run python -m ruhrops_train.gate --candidate qlora-v5 --register
+```
+
+Ask the API:
+
+```bash
+curl -s -H "x-api-key: $KEY" -H 'content-type: application/json' \
+  -d '{"question":"Wie hoch war der durchschnittliche Strompreis im Mai 2025?"}' \
+  http://<gateway>/v1/ask
+```
+
+The API refuses anything that is not one read-only `SELECT` over the three known tables (sqlglot check), then runs it on a read-only DuckDB connection with external access disabled and a 5 s timeout. If the small model's SQL fails, it escalates to the large model when that is available.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `infra/bootstrap` | Remote Terraform state (run once, local state) |
-| `infra/persistent` | Network, ADLS Gen2, ACR, Key Vault, budget, GitHub OIDC |
-| `infra/disposable` | AKS, Databricks workspace – destroyed every evening |
-| `databricks/` | Declarative Automation Bundle: Lakeflow pipeline, jobs |
-| `training/` | QLoRA training and evaluation gate |
-| `serving/` | vLLM configs, router/API service |
-| `deploy/` | Helm charts, Argo CD apps, Argo Rollouts |
-| `docs/adr/` | Decision records |
-| `scripts/` | Day 0 checks, teardown |
+| `infra/bootstrap` | Remote Terraform state (run once) |
+| `infra/persistent` | Network, ADLS Gen2, ACR, Key Vault, budget, GitHub OIDC, workload identities |
+| `infra/databricks` | Unity Catalog objects |
+| `infra/disposable` | AKS, federated credentials; destroyed every evening |
+| `databricks/` | Asset bundle: Lakeflow SMARD pipeline, jobs |
+| `training/` | Data generation, QLoRA, evaluation, gate, registry |
+| `serving/api` | FastAPI service (SQL guard, cascade routing, metrics) and golden-question load generator |
+| `serving/k3s`, `serving/ada` | GPU sites: k3s install, Ada watcher and tunnel |
+| `deploy/charts` | Helm: `vllm`, `ruhrops-api` (Rollout, analysis, gateway route, policies), `tailscale-egress` |
+| `deploy/argocd`, `deploy/platform`, `deploy/envs` | Argo CD apps, gateway, dashboards, values per site |
+| `docs/adr` | Decision records |
 
-## Quick start
+## Security
 
-```bash
-make up     # persistent + AKS, about 6 min; writes kubeconfig (Entra ID)
-make down   # destroy AKS, about 6 min; also runs nightly in GitHub Actions
-```
-
-CI logs in to Azure and Databricks with GitHub OIDC (no stored secrets). See `docs/adr/`.
-
-```bash
-cd databricks
-databricks bundle deploy -t dev && databricks bundle run smard_refresh -t dev
-```
-
-## Data
-
-[SMARD](https://www.smard.de) (Bundesnetzagentur, CC BY 4.0): 25 hourly series since 2024 for
-Germany and the Amprion grid area (NRW): day-ahead price, load, generation by source, TSO
-forecasts. Tables in Unity Catalog `ruhrops.smard`:
-
-| Table | Grain | Notes |
-| --- | --- | --- |
-| `bronze_smard_points` | file × hour | Auto Loader, append-only, every download kept |
-| `silver_energy_hourly` | hour | latest revision per hour; quality gates as expectations |
-| `gold_energy_daily` / `gold_energy_monthly` | day / month | column comments double as text-to-SQL schema docs |
+- No stored cloud credentials: CI uses GitHub OIDC for Azure and Databricks.
+- Secrets live in Key Vault and reach pods through the CSI driver with workload identity; the repository is public and contains no keys.
+- Containers run as non-root with read-only root filesystems; images pinned by digest; Trivy config scan in CI.
+- Network policies limit who may reach the API and the egress proxy; the gateway requires an API key.
+- Nothing is installed with root on the shared Ada server; access is an on-demand SSH forward.
 
 ## Status
 
-- [x] Day 0: subscription checks, region split (ADR 0001)
-- [x] Day 1: Terraform stacks, remote state, OIDC, budget alerts, nightly teardown (ADR 0002)
-- [x] Day 2: Unity Catalog in Terraform, SMARD Lakeflow pipeline (bronze/silver/gold) as a bundle, deployed and refreshed from CI
-- [ ] Day 3: QLoRA training on the 5060 Ti, MLflow, evaluation gate
+- [x] Day 0: subscription checks, region split
+- [x] Day 1: Terraform stacks, remote state, OIDC, budget alerts, nightly teardown
+- [x] Day 2: Unity Catalog in Terraform, SMARD Lakeflow pipeline deployed from CI
+- [x] Day 3: QLoRA training, MLflow, evaluation gate, first champion in Unity Catalog
+- [x] Day 4: k3s with GPU, vLLM small with LoRA adapters, API end to end, serving parity; large model on Ada waits for a free GPU
+- [ ] Day 5: AKS + Argo CD + Envoy Gateway (charts and apps done, CI-rendered; first sync pending)
+- [ ] Day 6: canary with automatic rollback drill, dashboards, load test (analysis and drill model ready)
+- [ ] Day 7: demo video, cost screenshot, destroy
 
 Portfolio project on public data, not a production system.
