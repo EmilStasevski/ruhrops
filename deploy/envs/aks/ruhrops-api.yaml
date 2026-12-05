@@ -3,11 +3,11 @@
 image: acrruhropsm4xu7.azurecr.io/ruhrops-api:0.2.0@sha256:0872af432e04ac2e001768614a61b084d75c38f5abfd2efd269c9b00b8fa42f3
 imagePullPolicy: IfNotPresent
 replicas: 2
-modelVersion: base
+modelVersion: drill
 small:
   # vLLM on the k3s host (NodePort), reached through the tailnet
   url: http://100.92.161.92:30800/v1
-  model: ruhrops-small
+  model: ruhrops-drill
 large:
   url: http://100.92.161.92:8001/v1
   external: {enabled: false}
