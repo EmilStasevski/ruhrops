@@ -35,7 +35,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: helm lint and render
         run: |
-          for c in deploy/charts/*/; do helm lint "$c" && helm template t "$c" > /dev/null; done
+          for c in deploy/charts/*/; do
+            n=$(basename "$c"); env=deploy/envs/aks/$n.yaml
+            [ "$n" = ruhrops-api ] && env=deploy/envs/aks/ruhrops-api.yaml
+            if [ -f "$env" ]; then args=(-f "$env"); else args=(); fi
+            helm lint "$c" "${args[@]}" && helm template t "$c" "${args[@]}" > /dev/null
+          done
       - name: shell scripts
         run: bash -n serving/ada/*.sh scripts/*.sh
       - name: Trivy config scan (charts, Dockerfile)
