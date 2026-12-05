@@ -14,7 +14,7 @@ large:
 httpProxy: http://tailscale-egress.tailscale:1055
 keyVault:
   enabled: true
-  clientId: API_CLIENT_ID
+  clientId: 2dc6e27a-d42e-4251-8ead-f33ebc5d5097
   tenantId: 67a32438-8ff3-4cfc-93fa-5b427a2daf6a
   name: kv-ruhrops-m4xu7
 gateway:
