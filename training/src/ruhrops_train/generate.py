@@ -481,7 +481,11 @@ def main() -> None:
             # Held-out parameters: test SQL never appears in train or val, in any phrasing.
             n_test = max(1, min(round(len(sqls) * args.test_share), args.test // len(TRAIN_FAMILIES)))
             n_val = max(1, min(round(len(sqls) * 0.05), args.val // len(TRAIN_FAMILIES)))
-            test_sqls, val_sqls, train_sqls = sqls[:n_test], sqls[n_test : n_test + n_val], sqls[n_test + n_val :]
+            test_sqls, val_sqls, train_sqls = (
+                sqls[:n_test],
+                sqls[n_test : n_test + n_val],
+                sqls[n_test + n_val :],
+            )
             splits["test_in"] += [groups[q][0] for q in test_sqls]
             splits["val"] += [groups[q][0] for q in val_sqls]
             splits["train"] += take(groups, train_sqls, per_train, rng)

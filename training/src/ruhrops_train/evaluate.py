@@ -39,7 +39,16 @@ from ruhrops_train.schema import DB_PATH, ddl
 SERVING_BASE = "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ"
 SPLITS = ("test_in", "test_ood", "test_llm")  # test_llm only if generated (reported, not gated)
 TIMEOUT_S = 5.0
-OUTCOMES = ["correct", "empty", "unsafe", "syntax", "wrong_schema_ref", "exec_error", "timeout", "wrong_result"]
+OUTCOMES = [
+    "correct",
+    "empty",
+    "unsafe",
+    "syntax",
+    "wrong_schema_ref",
+    "exec_error",
+    "timeout",
+    "wrong_result",
+]
 
 _FENCE = re.compile(r"```(?:sql|duckdb)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
@@ -79,7 +88,9 @@ def results_match(gold: list[tuple], pred: list[tuple], ordered: bool) -> bool:
     p = [tuple(_norm(v) for v in r) for r in pred]
     if len(g[0]) != len(p[0]):
         return False
-    key = lambda r: tuple((x is None, str(type(x)), x if not isinstance(x, float) else round(x, 1)) for x in r)
+    key = lambda r: tuple(
+        (x is None, str(type(x)), x if not isinstance(x, float) else round(x, 1)) for x in r
+    )
     for perm in permutations(range(len(g[0]))) if len(g[0]) <= 5 else [tuple(range(len(g[0])))]:
         pp = [tuple(r[i] for i in perm) for r in p]
         a, b = (g, pp) if ordered else (sorted(g, key=key), sorted(pp, key=key))
@@ -148,23 +159,33 @@ class VLLMBackend:
 
 
 class OpenAIBackend:
-    def __init__(self, base_url: str, model: str, api_key: str | None):
+    def __init__(self, base_url: str, model: str, api_key: str | None, workers: int = 16):
         import httpx
 
         self.client = httpx.Client(base_url=base_url, timeout=120,
                                    headers={"Authorization": f"Bearer {api_key or 'none'}"})  # fmt: skip
         self.model = model
+        self.workers = workers
 
     def _one(self, conv: list[dict], temperature: float, max_tokens: int) -> str:
-        r = self.client.post("/chat/completions", json={"model": self.model, "messages": conv,
-                                                         "temperature": temperature, "max_tokens": max_tokens})  # fmt: skip
-        r.raise_for_status()
-        return r.json()["choices"][0]["message"]["content"]
+        import httpx
+
+        for attempt in range(4):  # the large model sits behind an SSH tunnel: retry dropped connections
+            try:
+                r = self.client.post("/chat/completions", json={"model": self.model, "messages": conv,
+                                                                 "temperature": temperature, "max_tokens": max_tokens})  # fmt: skip
+                r.raise_for_status()
+                return r.json()["choices"][0]["message"]["content"]
+            except (httpx.TransportError, httpx.HTTPStatusError) as e:
+                if attempt == 3 or (isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500):
+                    raise
+                time.sleep(2**attempt)
+        raise AssertionError("unreachable")
 
     def generate(self, convs: list[list[dict]], temperature: float = 0.0, max_tokens: int = 256) -> list[str]:
         from concurrent.futures import ThreadPoolExecutor
 
-        with ThreadPoolExecutor(16) as pool:
+        with ThreadPoolExecutor(self.workers) as pool:
             return list(pool.map(lambda c: self._one(c, temperature, max_tokens), convs))
 
 

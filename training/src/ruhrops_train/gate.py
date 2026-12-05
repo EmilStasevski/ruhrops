@@ -79,7 +79,9 @@ def champion_eval() -> tuple[dict, str]:
     except mlflow.exceptions.MlflowException:  # no model or no alias yet
         return json.loads((EVAL_DIR / "base.json").read_text()), "base model (no champion yet)"
     with tempfile.TemporaryDirectory() as d:
-        path = mlflow.artifacts.download_artifacts(run_id=mv.run_id, artifact_path="eval/report.json", dst_path=d)
+        path = mlflow.artifacts.download_artifacts(
+            run_id=mv.run_id, artifact_path="eval/report.json", dst_path=d
+        )
         return json.loads(Path(path).read_text()), f"{MODEL_NAME} v{mv.version} (champion)"
 
 
@@ -91,14 +93,26 @@ def register(cand: dict, gate_report: dict) -> str:
     mlflow = _mlflow()
     adapter = cand.get("adapter")  # None: the serving base model itself, without a LoRA adapter
     base_model = cand.get("train_meta", {}).get("serving_base_model", "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ")
-    if adapter:
-        run_id = cand["train_meta"]["mlflow_run_id"]
-    else:
+    meta = cand.get("train_meta", {})
+    if adapter and meta.get("mlflow_run_id"):
+        run_id = meta["mlflow_run_id"]
+    else:  # the base model, or an adapter trained with --no-mlflow (e.g. on the shared Ada server)
         from ruhrops_train.train import _databricks_user  # stdlib-only at import time
 
         mlflow.set_experiment(f"/Users/{_databricks_user()}/ruhrops-train")
         with mlflow.start_run(run_name=cand["name"]) as run:
-            mlflow.set_tags({"adapter": "none", "serving_base_model": base_model})
+            mlflow.set_tags({"adapter": "yes" if adapter else "none", "serving_base_model": base_model,
+                             **{k: str(v) for k, v in meta.get("tags", {}).items()}})  # fmt: skip
+            if meta.get("params"):
+                mlflow.log_params(meta["params"])
+            for h in meta.get("log_history", []):
+                mlflow.log_metrics(
+                    {k: v for k, v in h.items() if k in ("loss", "eval_loss")}, step=h.get("step")
+                )
+            if adapter:
+                mlflow.log_metrics({"train_minutes": meta.get("train_minutes", 0),
+                                    "peak_vram_gib": meta.get("peak_vram_gib", 0)})  # fmt: skip
+                mlflow.log_artifacts(adapter, artifact_path="adapter")
         run_id = run.info.run_id
 
     class Model(mlflow.pyfunc.PythonModel):
@@ -173,7 +187,13 @@ def main() -> None:
     cand = json.loads((EVAL_DIR / f"{args.candidate}.json").read_text())
     champ, label = champion_eval()
     passed, failed, ok = decide(cand, champ)
-    report = {"candidate": args.candidate, "compared_with": label, "passed": passed, "failed": failed, "ok": ok}
+    report = {
+        "candidate": args.candidate,
+        "compared_with": label,
+        "passed": passed,
+        "failed": failed,
+        "ok": ok,
+    }
     print(("PASSED" if passed else "REJECTED") + f": {args.candidate} vs {label}")
     for m in ok:
         print(f"  ok    {m}")
