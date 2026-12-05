@@ -26,8 +26,8 @@ def stat(title, expr, x, y, unit, w=6, h=4):
 
 SMALL_FAIL = ('sum by (version) (rate(ruhrops_model_requests_total{model="small",outcome!="ok"}[2m])) '
               '/ sum by (version) (rate(ruhrops_model_requests_total{model="small"}[2m]))')  # fmt: skip
-ENERGY = ("(sum(rate(DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION[15m])) / 1000 / 3600) "
-          "/ sum(rate(ruhrops_answers_total[15m])) * 100")  # mJ -> Wh per 100 answers  # fmt: skip
+ENERGY = ("(sum(rate(DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL[15m])) / 3600) "
+          "/ sum(rate(ruhrops_answers_total[15m])) * 100")  # J -> Wh per 100 answers (dcgm-exporter 4.x names)  # fmt: skip
 panels = [
     stat("Answers / s", "sum(rate(ruhrops_answers_total[5m]))", 0, 0, "reqps"),
     stat("Escalated to large model",
@@ -51,8 +51,8 @@ panels = [
     ts("Answers by final model",
        [("sum by (final_model, status) (rate(ruhrops_answers_total[2m]))", "{{final_model}} {{status}}")], 12, 12,
        unit="reqps"),  # fmt: skip
-    ts("GPU power", [("DCGM_FI_DEV_POWER_USAGE", "RTX 5060 Ti")], 0, 20, w=8, unit="watt"),
-    ts("GPU utilisation", [("DCGM_FI_DEV_GPU_UTIL", "RTX 5060 Ti")], 8, 20, w=8, unit="percent"),
+    ts("GPU power", [("DCGM_FI_DEV_BOARD_POWER_WATTS", "RTX 5060 Ti")], 0, 20, w=8, unit="watt"),
+    ts("GPU utilisation", [("DCGM_FI_DEV_GPU_UTIL_RATIO", "RTX 5060 Ti")], 8, 20, w=8, unit="percentunit"),
     ts("vLLM KV cache usage", [("vllm:kv_cache_usage_perc", "{{job}}")], 16, 20, w=8, unit="percentunit"),
     ts("vLLM requests running / waiting",
        [("vllm:num_requests_running", "running {{job}}"), ("vllm:num_requests_waiting", "waiting {{job}}")], 0, 28),
