@@ -84,7 +84,18 @@ Execution accuracy (EX) on 215 `test_in` and 230 `test_ood` questions, served ba
 | correct answer | 46.5 % | 0.5 % |
 | SQL failed (small model) | 13 % | 0 % |
 
-**Latency** on k3s (RTX 5060 Ti, one request at a time): 0.6–1.4 s per answer end to end; model p95 0.95 s.
+**Rollback drill (Day 6).** One Git commit set `modelVersion: drill` and the shuffled-label adapter. Argo CD synced, Argo Rollouts sent 25 % of traffic to the canary, and the background analysis measured golden accuracy 0 % twice (floor 35 %). The rollout aborted by itself 6 minutes after the commit, and traffic went back to 100 % stable. Latency (p95 0.98 s) and the SQL failure rate stayed green the whole time: only the accuracy check caught this model. The first attempt found a bug instead: a release that is *never* correct has no `correct="true"` series, so the ratio was "no data" and the analysis stayed inconclusive. Fixed with `or on() vector(0)` (ADR 0005).
+
+**Load test (Day 6)**, golden questions through the Envoy gateway on AKS → Tailscale → vLLM on the RTX 5060 Ti, run from inside the cluster:
+
+| Parallel users | Answers/s | p50 | p95 | No runnable SQL (422) |
+| --- | --- | --- | --- | --- |
+| 1 | 1.1 | 0.94 s | 1.27 s | 18 % |
+| 4 | 4.0 | 0.92 s | 1.37 s | 13 % |
+| 8 | 7.4 | 1.00 s | 1.53 s | 13 % |
+| 16 | 12.4 | 1.18 s | 1.85 s | 12 % |
+
+Under load the GPU drew about 130 W at 100 % utilisation: **0.63 Wh per 100 answers**. Envoy's access log for 2136 requests: p95 1.34 s, max 2.1 s. The same test from my machine over a mobile connection showed p95 up to 29 s; Envoy's log proved that time was spent on the client's link, not in the platform.
 
 **Cost.** GPU cost is electricity, reported as energy per 100 answers on the Grafana dashboard (DCGM power × time). Azure: AKS exists only during demos (2 small nodes, destroyed by `make down` and nightly at 21:00 UTC); budget alerts on the subscription.
 
@@ -151,8 +162,9 @@ The API refuses anything that is not one read-only `SELECT` over the three known
 - [x] Day 2: Unity Catalog in Terraform, SMARD Lakeflow pipeline deployed from CI
 - [x] Day 3: QLoRA training, MLflow, evaluation gate, first champion in Unity Catalog
 - [x] Day 4: k3s with GPU, vLLM small with LoRA adapters, API end to end, serving parity; large model on Ada waits for a free GPU
-- [ ] Day 5: AKS + Argo CD + Envoy Gateway (charts and apps done, CI-rendered; first sync pending)
-- [ ] Day 6: canary with automatic rollback drill, dashboards, load test (analysis and drill model ready)
-- [ ] Day 7: demo video, cost screenshot, destroy
+- [x] Day 5: AKS + Argo CD (7 apps synced and healthy on first try) + Envoy Gateway with API key; API on AKS reaches the home GPU through a Tailscale egress pod
+- [x] Day 6: automatic rollback drill, golden-question canary, Grafana dashboard with GPU power/energy, load test
+- [x] Day 7: README, architecture diagram, ADRs
+- [ ] Demo video and cost screenshot (by hand); large model on Ada still waits for a free GPU
 
 Portfolio project on public data, not a production system.

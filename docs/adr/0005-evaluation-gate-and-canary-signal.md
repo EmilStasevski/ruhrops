@@ -45,3 +45,9 @@ Three things went wrong in a way that only measurement showed:
   broken models, not subtle regressions. Those stay the gate's job.
 - Better fine-tunes need data that covers more question shapes (for example
   questions written and cross-checked by the large model), not more epochs.
+- A ratio of counters needs care when the numerator can be absent. In the
+  first rollback drill the broken model never answered correctly, so the
+  `correct="true"` series did not exist, the query returned no data, and the
+  analysis was "inconclusive" instead of "failed". The numerator now
+  defaults to 0 (`or on() vector(0)`); the second drill aborted on its own
+  after two failed measurements (0 %).
