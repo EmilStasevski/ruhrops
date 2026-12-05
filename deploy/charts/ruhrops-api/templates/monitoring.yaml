@@ -22,6 +22,8 @@ spec:
     - name: golden-accuracy
       # Share of golden questions this release answered correctly (ruhrops_api.loadgen).
       # Empty until enough probes arrived -> inconclusive, not failed.
+      # A release that is never right has no correct="true" series at all: count it as 0,
+      # or the worst model would read as "no data" (found in the first rollback drill).
       initialDelay: {{ $a.initialDelay }}
       interval: {{ $a.interval }}
       count: {{ $a.count }}
@@ -34,7 +36,7 @@ spec:
           address: {{ $a.prometheus }}
           query: |
             (
-              sum(increase(ruhrops_probe_answers_total{release="{{`{{args.version}}`}}",correct="true"}[{{ $a.window }}]))
+              (sum(increase(ruhrops_probe_answers_total{release="{{`{{args.version}}`}}",correct="true"}[{{ $a.window }}])) or on() vector(0))
               / sum(increase(ruhrops_probe_answers_total{release="{{`{{args.version}}`}}"}[{{ $a.window }}]))
             ) and on() (sum(increase(ruhrops_probe_answers_total{release="{{`{{args.version}}`}}"}[{{ $a.window }}])) >= {{ $a.minProbes }})
     - name: small-model-failure-rate
