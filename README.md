@@ -65,15 +65,20 @@ Decisions and their reasons are in [`docs/adr/`](docs/adr):
 
 Execution accuracy (EX) on 215 `test_in` and 230 `test_ood` questions, served base Qwen2.5-Coder-7B-Instruct-AWQ on vLLM 0.30:
 
-| Model | Training data | EX test_in | EX test_ood | Gate |
-| --- | --- | --- | --- | --- |
-| base (no fine-tune) | – | 61.4 % | **37.4 %** | champion v1 |
-| qlora-v1 | 4021 template pairs (older families) | 86.5 % | 10.4 % | rejected |
-| qlora-v2 | 3370 template pairs | 100 % | 17.0 % | rejected |
-| qlora-v3 | v2 + 2000 general SQL replay | 100 % | 20.9 % | rejected (1 unsafe) |
-| qlora-v4 | 812 template pairs (capped per family) + replay | 100 % | 17.0 % | rejected |
+| Model | Training data | EX test_in | EX test_ood | EX test_llm | Gate |
+| --- | --- | --- | --- | --- | --- |
+| base (no fine-tune) | – | 61.4 % | **37.4 %** | 50 % | champion v1 |
+| qlora-v1 | 4021 template pairs (older families) | 86.5 % | 10.4 % | | rejected |
+| qlora-v2 | 3370 template pairs | 100 % | 17.0 % | | rejected |
+| qlora-v3 | v2 + 2000 general SQL replay | 100 % | 20.9 % | | rejected (1 unsafe) |
+| qlora-v4 | 812 template pairs (capped per family) + replay | 100 % | 17.0 % | | rejected |
+| qlora-v5 | 1800 template (capped) + 2500 32B-written + replay | 98.1 % | 14.8 % | 85 % | rejected |
+| **qlora-v6** | 3370 template + 2500 32B-written + 2000 replay | **100 %** | 36.1 % | 83 % | **passed → v2, canary promoted, champion** |
+| Qwen2.5-Coder-32B (teacher, Ada) | – | 76.7 % | 71.7 % | 100 %¹ | not a candidate |
 
-**What this shows.** Every fine-tune learned the templates perfectly and lost general SQL ability: question shapes it had not seen dropped from 37 % to 10–21 %. Replay data and capping template dominance helped only a little. The gate did its job: no fine-tune was registered, and the untuned base model became the first champion (`ruhrops.ml.sql_assistant` v1). The next step would be broader training data, not more epochs. Caveat: `test_ood` was looked at after each run, so it is no longer fully unseen; questions written by the large model (`test_llm`) are the clean check when the Ada GPU is free.
+¹ The 32B wrote the `test_llm` labels itself, so its score there is circular; for the 7B models `test_llm` measures agreement with the teacher on questions nobody wrote templates for.
+
+**What this shows.** v1–v4 learned the templates perfectly and lost general SQL ability: question shapes they had not seen dropped from 37 % to 10–21 %. Replay data and capping template dominance helped only a little, so the untuned base model became the first champion. The fix was data, not epochs: the 32B model on the Ada server wrote 6,545 varied questions and answered each twice; 2,500 were kept where both SQL answers ran and agreed, after removing any overlap with a test set (225) and anything teaching the four `test_ood` shapes (202), so `test_ood` still measures unseen shapes. Trained on the Ada GPU (2.7 h, 6.7 GiB, no Databricks credentials on the shared server; the gate logs the run when it registers), v6 keeps general ability (36.1 % vs 37.4 %, within the gate's 2-point tolerance) and is far better everywhere else. Caveats: `test_ood` has been looked at after every run; and agreement between two samples of the same teacher does not catch shared misreadings (spot checks found a few loose labels).
 
 **Serving parity.** Evaluated through the live vLLM server, the same model first scored 52.1 % / 47.0 % instead of 61.4 % / 37.4 %. vLLM had applied `repetition_penalty: 1.1` from the model's `generation_config.json`. With `--generation-config=vllm` the served model scores exactly the gate's numbers (run `served-base-k3s`).
 
@@ -96,6 +101,19 @@ Execution accuracy (EX) on 215 `test_in` and 230 `test_ood` questions, served ba
 | 16 | 12.4 | 1.18 s | 1.85 s | 12 % |
 
 Under load the GPU drew about 130 W at 100 % utilisation: **0.63 Wh per 100 answers**. Envoy's access log for 2136 requests: p95 1.34 s, max 2.1 s. The same test from my machine over a mobile connection showed p95 up to 29 s; Envoy's log proved that time was spent on the client's link, not in the platform.
+
+**Release of v6 (Day 6, for real).** The gate passed v6 and registered it as `ruhrops.ml.sql_assistant` v2 with alias `candidate`. One Git commit (`modelVersion: uc-v2`, `small.model: ruhrops-v6`) started the canary; five analysis rounds measured golden accuracy 57–71 % (floor 35 %), small-model failure rate ≤ 1 %, p95 ≤ 1.8 s, and Argo Rollouts promoted it to 100 % on its own. Only then did v2 get the `champion` alias (v1 kept as `previous_champion`).
+
+**Routing (small 7B on the 5060 Ti vs 32B on the Ada), 200 golden questions on AKS:**
+
+| Route | Correct | seen shapes | unseen shapes | p50 | p95 | answered by 32B |
+| --- | --- | --- | --- | --- | --- | --- |
+| small = base 7B | 43.5 % | 48.4 % | 39.0 % | 1.00 s | 1.57 s | 0 % |
+| small = v6 | 61.0 % | 90.5 % | 34.3 % | 1.10 s | 1.66 s | 0 % |
+| large = 32B | 67.0 % | 62.1 % | 71.4 % | 1.84 s | 2.84 s | 99 % |
+| cascade v6 → 32B | 64.0 % | 90.5 % | 40.0 % | 1.06 s | 1.85 s | 2.5 % |
+
+The two models are complementary: v6 is best on the shapes it was trained for, the 32B on everything else. The cascade escalates only when the small model's SQL fails, not when it is wrong, so it recovers little; routing by question shape (or letting the large model check the small one's answer) is the obvious next step.
 
 **Cost.** GPU cost is electricity, reported as energy per 100 answers on the Grafana dashboard (DCGM power × time). Azure: AKS exists only during demos (2 small nodes, destroyed by `make down` and nightly at 21:00 UTC); budget alerts on the subscription.
 
@@ -165,6 +183,7 @@ The API refuses anything that is not one read-only `SELECT` over the three known
 - [x] Day 5: AKS + Argo CD (7 apps synced and healthy on first try) + Envoy Gateway with API key; API on AKS reaches the home GPU through a Tailscale egress pod
 - [x] Day 6: automatic rollback drill, golden-question canary, Grafana dashboard with GPU power/energy, load test
 - [x] Day 7: README, architecture diagram, ADRs
-- [ ] Demo video and cost screenshot (by hand); large model on Ada still waits for a free GPU
+- [x] Extra: 32B on the Ada GPU as teacher; v6 trained on Ada, passed the gate and the canary, now champion (UC v2); routing comparison
+- [ ] Demo video and cost screenshot (by hand)
 
 Portfolio project on public data, not a production system.

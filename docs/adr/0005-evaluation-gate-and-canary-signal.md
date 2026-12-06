@@ -51,3 +51,12 @@ Three things went wrong in a way that only measurement showed:
   analysis was "inconclusive" instead of "failed". The numerator now
   defaults to 0 (`or on() vector(0)`); the second drill aborted on its own
   after two failed measurements (0 %).
+- The gate must fail closed. When a Databricks login expired, the gate read
+  "cannot reach the registry" as "no champion yet", compared the candidate
+  with the base model and, with `--register`, would have made it champion
+  without a canary. Now only `RESOURCE_DOES_NOT_EXIST` means "no champion";
+  every other registry error stops the gate.
+- Promotion in the registry follows the canary, not the gate: the gate gives
+  a version the `candidate` alias; `champion` moves only after Argo Rollouts
+  promoted it (v2 on 2026-12-06), and the previous one stays as
+  `previous_champion`.

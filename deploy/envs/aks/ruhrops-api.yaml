@@ -1,5 +1,5 @@
 # AKS release of the API. modelVersion names the Unity Catalog version (ruhrops.ml.sql_assistant);
-# in a pull request; Argo CD syncs, Argo Rollouts runs the canary.
+# a release changes modelVersion and small.model in Git; Argo CD syncs, Argo Rollouts runs the canary.
 image: acrruhropsm4xu7.azurecr.io/ruhrops-api:0.2.0@sha256:0872af432e04ac2e001768614a61b084d75c38f5abfd2efd269c9b00b8fa42f3
 imagePullPolicy: IfNotPresent
 replicas: 2
